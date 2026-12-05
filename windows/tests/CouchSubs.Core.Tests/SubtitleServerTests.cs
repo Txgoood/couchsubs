@@ -63,6 +63,20 @@ public class SubtitleServerTests
     }
 
     [Fact]
+    public async Task ALoopbackServerTreatsAnExistingNonExclusiveWildcardPortAsOccupied()
+    {
+        var legacy = new TcpListener(IPAddress.Any, 0) { ExclusiveAddressUse = false };
+        legacy.Start();
+        try
+        {
+            var port = ((IPEndPoint)legacy.LocalEndpoint).Port;
+            using var pc = new SubtitleServer(port);
+            await Assert.ThrowsAsync<SocketException>(() => pc.StartAsync());
+        }
+        finally { legacy.Stop(); }
+    }
+
+    [Fact]
     public async Task TvServerRestrictsSubtitlesAndAudioToTheConfiguredPeer()
     {
         if (LocalLanAddress() is not { } lan) return;

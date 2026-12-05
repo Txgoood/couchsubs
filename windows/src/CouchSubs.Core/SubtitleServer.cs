@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -128,6 +129,11 @@ public sealed class SubtitleServer(int port = 8787, bool listenOnLan = false) : 
     /// <summary>Sunucuyu başlatır ve dinlenen portu döner (<c>port: 0</c> ise rastgele seçilen port).</summary>
     public Task<int> StartAsync()
     {
+        // Windows can accept a specific-address bind beside a legacy wildcard listener.
+        // Treat the configured port as occupied in that case as well.
+        if (port != 0 && IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(endpoint => endpoint.Port == port))
+            throw new SocketException((int)SocketError.AddressAlreadyInUse);
+
         // A wildcard TV listener and a loopback PC listener must never share
         // a port. AppController retries with a free port on conflict.
         var listener = new TcpListener(listenOnLan ? IPAddress.Any : IPAddress.Loopback, port)
