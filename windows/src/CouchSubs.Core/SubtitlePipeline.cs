@@ -131,7 +131,9 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
         // Alandaki menü ve köşe göstergeleri de altyazı değildir; yalnız altyazı bloğu çevrilir ve kutusu ona göre olur.
         var area = new TextBox(region.Left, region.Top, region.Right, region.Bottom);
         var cleanRead = raw.WithoutButtonPrompts().WithoutOcrNoise();
-        var cleaned = new Reading(cleanRead.Lines.Select(line => line with { Text = DialogueOcr.CleanLabel(SoundCaption.DialogueOnly(line.Text)) }));
+        var cleaned = new Reading(cleanRead.Lines
+            .Where(line => !DialogueTextFilter.IsNumericLineCode(line.Text))
+            .Select(line => line with { Text = DialogueOcr.CleanLabel(SoundCaption.DialogueOnly(line.Text)) }));
         // Prefer a real subtitle when gameplay instructions share the crop.
         // An isolated instruction may still be shown visually.
         var dialogue = new Reading(cleaned.Lines.Where(line => !DialogueTextFilter.IsInterface(line.Text) &&

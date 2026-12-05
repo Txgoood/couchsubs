@@ -198,6 +198,26 @@ public class SubtitlePipelineTests
     }
 
     [Theory]
+    [InlineData("LN 5963")]
+    [InlineData("LN 5963 31")]
+    [InlineData("LN 5963 5'")]
+    [InlineData("LN: 5963.")]
+    public async Task NumericOcrLineCodesDoNotBecomeSubtitlesOrSpeech(string code)
+    {
+        const string dialogue = "Lucia: The code is 5963.";
+        var sender = new FakeSender();
+        var pipeline = new SubtitlePipeline(
+            new FakeReader(code, code, code + "\n" + dialogue), new DistinctTranslator(), sender);
+        var spoken = new List<SpokenLine>();
+        pipeline.SpeechReady += (lines, _) => spoken.AddRange(lines);
+
+        await Run(pipeline, 3);
+
+        Assert.Single(sender.Sent);
+        Assert.Equal("The code is 5963.", Assert.Single(spoken).English);
+    }
+
+    [Theory]
     [InlineData("Pres @ o browse-the-Shop menu")]
     [InlineData("Pre S) Oht browse the shop menu")]
     [InlineData("Hol o interact with")]

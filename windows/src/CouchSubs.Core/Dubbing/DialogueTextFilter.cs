@@ -29,6 +29,12 @@ internal static partial class DialogueTextFilter
     [GeneratedRegex(@"^(?:mission objectives?|current objectives?|objective updated|new objective|inventory|map|pause menu|settings|phone|messages|contacts|notifications|controls)(?:\s*[:–—].*)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex InterfaceHeading();
 
+    // OCR can read short alphanumeric screen markings as complete subtitle lines.
+    [GeneratedRegex(@"^\s*LN\s*[:#]?\s*\d{3,}(?:[\s.,:/'’\-]+\d+)*[\s.!?\x27’]*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex NumericLineCode();
+
+    public static bool IsNumericLineCode(string text) => NumericLineCode().IsMatch(text);
+
     public static bool IsInterface(string raw)
     {
         if (ButtonPrompts.IsPrompt(raw) || InputCommand().IsMatch(raw) || InterfaceHeading().IsMatch(raw.Trim())) return true;
