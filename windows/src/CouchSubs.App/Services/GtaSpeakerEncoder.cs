@@ -18,6 +18,8 @@ internal sealed class GtaSpeakerEncoder : IDisposable
     private InferenceSession? directMl;
     private int parityChecks;
     private int slowWindows;
+    public string? DirectMlAdapter { get; private set; }
+    public int? DirectMlDeviceIndex { get; private set; }
     public float LastParityScore { get; private set; }
     public int Dimensions => cpu.Dim;
     public string Backend => directMl is not null && parityChecks >= 2 ? "DirectML" : "CPU";
@@ -46,8 +48,10 @@ internal sealed class GtaSpeakerEncoder : IDisposable
             var handle = NativeLibrary.Load(runtime);
             NativeLibrary.SetDllImportResolver(typeof(InferenceSession).Assembly, (name, _, _) =>
                 name.Equals("onnxruntime", StringComparison.OrdinalIgnoreCase) ? handle : IntPtr.Zero);
-            var (session, gpu, _) = OptionalGpuSessionFactory.Open(absoluteModel, true,
-                OptionalGpuSessionFactory.ParseDeviceId(Environment.GetEnvironmentVariable(OptionalGpuSessionFactory.DeviceIdVariable)));
+            var (index, adapter) = DxgiSpeakerAdapter.Preferred();
+            var (session, gpu, _) = OptionalGpuSessionFactory.Open(absoluteModel, true, index);
+            DirectMlAdapter = adapter;
+            DirectMlDeviceIndex = index;
             if (gpu)
             {
                 directMl = session;

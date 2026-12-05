@@ -15,6 +15,7 @@ namespace CouchSubs.App.Services;
 public sealed class WindowsOcrReader : ITextReader
 {
     private readonly OcrEngine engine;
+    private readonly object engineGate = new();
 
     private WindowsOcrReader(OcrEngine engine) => this.engine = engine;
 
@@ -33,7 +34,7 @@ public sealed class WindowsOcrReader : ITextReader
 
     public string Read(Frame image, bool deep) => string.Join(' ', ReadLines(image, deep).Lines.Select(line => line.Text));
 
-    public Reading ReadLines(Frame image, bool deep) => deep ? ReadingFallback.FirstLines(image, Recognize) : Recognize(image);
+    public Reading ReadLines(Frame image, bool deep) => deep ? ReadingFallback.FirstLines(image, Recognize, parallelFallbacks: false) : Recognize(image);
 
     public Reading ReadScreenPreviewLines(Frame image) =>
         image.Width > OcrEngine.MaxImageDimension || image.Height > OcrEngine.MaxImageDimension
@@ -111,12 +112,15 @@ public sealed class WindowsOcrReader : ITextReader
             return Reading.Empty;
         using var bitmap = new SoftwareBitmap(BitmapPixelFormat.Bgra8, image.Width, image.Height, BitmapAlphaMode.Premultiplied);
         bitmap.CopyFromBuffer(image.Pixels.AsBuffer());
-        var result = engine.RecognizeAsync(bitmap).AsTask().GetAwaiter().GetResult();
-        double width = image.Width, height = image.Height;
-        var lines = result.Lines
-            .SelectMany(line => Split(line, width, height))
-            .OrderBy(line => line.Box?.Top ?? 0);
-        return new Reading(lines);
+        lock (engineGate)
+        {
+            var result = engine.RecognizeAsync(bitmap).AsTask().GetAwaiter().GetResult();
+            double width = image.Width, height = image.Height;
+            var lines = result.Lines
+                .SelectMany(line => Split(line, width, height))
+                .OrderBy(line => line.Box?.Top ?? 0);
+            return new Reading(lines);
+        }
     }
 
     /// <summary>

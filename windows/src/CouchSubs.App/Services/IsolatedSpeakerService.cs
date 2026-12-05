@@ -281,9 +281,16 @@ internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
                 if (hello is null || !SpeakerWorkerProtocol.TryReadStatus(Encoding.UTF8.GetBytes(hello), out var health, startupInventory: true) ||
                     !health.Ready) { breaker.ReportFailure(); return; }
                 ReportProfileIssue(health.ProfileIssue);
+                using var details = JsonDocument.Parse(hello);
+                if (details.RootElement.TryGetProperty("directMlDeviceIndex", out var gpuIndex) &&
+                    gpuIndex.ValueKind == JsonValueKind.Number && gpuIndex.TryGetInt32(out var index))
+                {
+                    var adapter = details.RootElement.TryGetProperty("directMlAdapter", out var gpuName) &&
+                        gpuName.ValueKind == JsonValueKind.String ? gpuName.GetString() : null;
+                    CouchSubs.Core.LiveDiagnostics.Record("speaker.directml_adapter_selected", source: adapter, samples: index);
+                }
                 if (external)
                 {
-                    using var details = JsonDocument.Parse(hello);
                     if (details.RootElement.TryGetProperty("profiles", out var profiles))
                     {
                         CouchSubs.Core.LiveDiagnostics.Record("speaker.profile_inventory", samples: profiles.GetArrayLength());

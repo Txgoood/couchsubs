@@ -771,6 +771,20 @@ public class ReadingFallbackTests
         Assert.Equal(1, calls);
     }
 
+    [Fact]
+    public void SequentialFallbackStopsAfterTheCenterStripFindsText()
+    {
+        var widths = new List<int>();
+        var result = ReadingFallback.FirstLines(Image, frame =>
+        {
+            widths.Add(frame.Width);
+            return Reading.FromText(frame.Width == 52 ? "Go!" : "");
+        }, parallelFallbacks: false);
+
+        Assert.Equal("Go!", result.Text);
+        Assert.Equal([64, 52], widths);
+    }
+
     /// Bölge boşken iki yedek okuma art arda değil aynı anda yapılır; yeni satır daha erken fark edilir.
     [Fact]
     public void FallbackReadingsRunAtTheSameTime()

@@ -1240,6 +1240,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
             {
                 string? lastError = null;
                 long lastFullCapture = 0;
+                int fullCaptureSamples = 0, subtitleCaptureSamples = 0;
                 while (!token.IsCancellationRequested)
                 {
                     string? captureError = null;
@@ -1255,12 +1256,21 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
                             ? Volatile.Read(ref pcFullCaptureInterval) : world ? 400 : settings.AutoWorldText ? 1200 : 2500;
                         if (lastError is not null || lastFullCapture == 0 || now - lastFullCapture >= fullInterval)
                         {
-                            HandleFrame(capture.Capture(display), generation);
+                            var started = Stopwatch.GetTimestamp();
+                            var frame = capture.Capture(display);
+                            if ((fullCaptureSamples++ & 15) == 0)
+                                LiveDiagnostics.Record("capture.pc.full", Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+                                    samples: (long)frame.Width * frame.Height);
+                            HandleFrame(frame, generation);
                             lastFullCapture = now;
                         }
                         else if (!subtitlesPaused)
                         {
+                            var started = Stopwatch.GetTimestamp();
                             var area = capture.CaptureSubtitle(display, region);
+                            if ((subtitleCaptureSamples++ & 15) == 0)
+                                LiveDiagnostics.Record("capture.pc.subtitle", Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+                                    samples: (long)area.Width * area.Height);
                             await ProcessSubtitleFrameAsync(area, region, generation, cropped: true).ConfigureAwait(false);
                         }
                     }
@@ -1444,6 +1454,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
     {
         Stop();
         server.Dispose();
+        (services.GameScreen as IDisposable)?.Dispose();
     }
 
     // --- İç işleyiş ---
@@ -1495,7 +1506,9 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
             if (error is not null)
             {
                 if (count == 1) Trace.TraceWarning("Subtitle OCR: {0}", error);
-                LiveDiagnostics.Record("subtitle.ocr_failed", source: error.GetType().Name, samples: count);
+                var cause = error.GetBaseException();
+                LiveDiagnostics.Record("subtitle.ocr_failed", source: cause.GetType().Name, samples: count,
+                    boundary: $"0x{cause.HResult:X8}");
             }
             post(() =>
             {

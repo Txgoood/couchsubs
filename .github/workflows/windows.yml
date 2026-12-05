@@ -2,7 +2,7 @@
 # Windows uygulaması: yerel DLL'i (libchiaki + FFmpeg) MSYS2 ile derler, .NET testlerini koşar,
 # uygulamayı tek klasör olarak yayınlar.
 name: windows
-# Paired Windows v0.3.43 (Build #193) + webOS v0.9.71 (Build #193).
+# Paired Windows v0.3.44 (Build #194) + webOS v0.9.72 (Build #193).
 
 on:
   push:
@@ -222,7 +222,7 @@ jobs:
       # Always expose the standalone IPK separately from the Windows EXE artifact.
       - uses: actions/upload-artifact@v4
         with:
-          name: couchsubs-webos-v0.9.71-build193-ipk
+          name: couchsubs-webos-v0.9.71-build194-ipk
           path: dist/tv-app/*.ipk
           if-no-files-found: error
 
@@ -232,6 +232,15 @@ jobs:
         run: |
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then VERSION="${GITHUB_REF_NAME#v}"; else VERSION="$(sed -n 's/.*<Version>\([^<]*\)<\/Version>.*/\1/p' windows/Directory.Build.props)"; fi
           dotnet publish windows/src/CouchSubs.App -c Release -r win-x64 --self-contained -o publish/CouchSubs -p:Version="$VERSION"
+
+      - name: DirectML konuşmacı paketi yayın klasöründe mi
+        shell: pwsh
+        run: |
+          foreach ($file in @('DirectML.dll', 'onnxruntime-directml.dll')) {
+            if (-not (Test-Path -LiteralPath "publish/CouchSubs/speaker-gpu/$file" -PathType Leaf)) {
+              throw "DirectML çalışma dosyası eksik: $file"
+            }
+          }
 
       # MIT-licensed Silero v6.2.1: small local neural speech-activity model.
       # Pin the source tag AND SHA256; a changed upstream binary must fail CI.

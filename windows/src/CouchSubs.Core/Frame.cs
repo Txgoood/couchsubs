@@ -188,7 +188,7 @@ public static class ReadingFallback
     public static string FirstReading(Frame image, Func<Frame, string> recognize) =>
         FirstLines(image, frame => Reading.FromText(recognize(frame))).Text;
 
-    public static Reading FirstLines(Frame image, Func<Frame, Reading> recognize)
+    public static Reading FirstLines(Frame image, Func<Frame, Reading> recognize, bool parallelFallbacks = true)
     {
         var reading = recognize(image);
         if (reading.Lines.Count > 0) return reading;
@@ -201,6 +201,11 @@ public static class ReadingFallback
             () => recognize(image.Crop(x, 0, width, image.Height).Scaled(2)).PlacedIn(stripArea),
             () => recognize(image.Scaled(2)),
         ];
+        if (!parallelFallbacks)
+        {
+            var center = fallbacks[0]();
+            return center.Lines.Count > 0 ? center : fallbacks[1]();
+        }
         var results = new Reading[fallbacks.Length];
         Parallel.For(0, fallbacks.Length, index => results[index] = fallbacks[index]());
         return results.FirstOrDefault(r => r.Lines.Count > 0) ?? Reading.Empty;

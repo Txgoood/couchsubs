@@ -12,9 +12,48 @@ namespace CouchSubs.App.Services;
 /// Win32 EnumDisplayMonitors üzerinden bağlı ekranları tespit eder. Windows Forms referansı yok:
 /// WPF arayüzüne UserControl / Application isim çakışması getirmez.
 /// </summary>
-internal sealed class WindowsGameScreenCapture : IGameScreenCapture
+internal sealed class WindowsGameScreenCapture : IGameScreenCapture, IDisposable
 {
     private const uint PrimaryFlag = 1;
+    private readonly object captureGate = new();
+    private readonly CaptureSurface full = new();
+    private readonly CaptureSurface subtitle = new();
+    private bool disposed;
+
+    private sealed class CaptureSurface : IDisposable
+    {
+        private Bitmap? bitmap;
+        private Graphics? graphics;
+
+        public Frame Capture(Rectangle bounds)
+        {
+            if (bitmap?.Size != bounds.Size)
+            {
+                Dispose();
+                bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
+                try { graphics = Graphics.FromImage(bitmap); }
+                catch
+                {
+                    Dispose();
+                    throw;
+                }
+            }
+
+            graphics!.CopyFromScreen(bounds.Left, bounds.Top, 0, 0, bounds.Size, CopyPixelOperation.SourceCopy);
+            var locked = bitmap.LockBits(new Rectangle(Point.Empty, bitmap.Size),
+                ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try { return Frame.Copy(locked.Scan0, bitmap.Width, bitmap.Height, locked.Stride); }
+            finally { bitmap.UnlockBits(locked); }
+        }
+
+        public void Dispose()
+        {
+            graphics?.Dispose();
+            graphics = null;
+            bitmap?.Dispose();
+            bitmap = null;
+        }
+    }
     [StructLayout(LayoutKind.Sequential)]
     private struct Rect { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -86,7 +125,7 @@ internal sealed class WindowsGameScreenCapture : IGameScreenCapture
 
     public Frame Capture(string displayId)
     {
-        var frame = CaptureBounds(BoundsFor(displayId));
+        var frame = CaptureBounds(full, BoundsFor(displayId));
         if (frame.IsBlack())
             throw new InvalidOperationException("Oyun ekranı siyah. PXPlay’i pencereli veya kenarlıksız modda dene.");
         return frame;
@@ -99,19 +138,25 @@ internal sealed class WindowsGameScreenCapture : IGameScreenCapture
         var top = bounds.Top + Math.Clamp((int)Math.Floor(bounds.Height * region.Top), 0, bounds.Height - 1);
         var right = bounds.Left + Math.Clamp((int)Math.Ceiling(bounds.Width * region.Right), left - bounds.Left + 1, bounds.Width);
         var bottom = bounds.Top + Math.Clamp((int)Math.Ceiling(bounds.Height * region.Bottom), top - bounds.Top + 1, bounds.Height);
-        return CaptureBounds(Rectangle.FromLTRB(left, top, right, bottom));
+        return CaptureBounds(subtitle, Rectangle.FromLTRB(left, top, right, bottom));
     }
 
-    private static Frame CaptureBounds(Rectangle bounds)
+    private Frame CaptureBounds(CaptureSurface surface, Rectangle bounds)
     {
-        // GDI ekran alımı; oyunlar kenarlıksız tam ekranda yakalanabilir.
-        // Exclusive tam ekran/korumalı görüntüde ekran siyah çıkabilir.
-        using var bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
-        using (var graphics = Graphics.FromImage(bitmap))
-            graphics.CopyFromScreen(bounds.Left, bounds.Top, 0, 0, bitmap.Size, CopyPixelOperation.SourceCopy);
-        var locked = bitmap.LockBits(new Rectangle(0, 0, bitmap.Width, bitmap.Height),
-            ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-        try { return Frame.Copy(locked.Scan0, bitmap.Width, bitmap.Height, locked.Stride); }
-        finally { bitmap.UnlockBits(locked); }
+        lock (captureGate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            return surface.Capture(bounds);
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (captureGate)
+        {
+            disposed = true;
+            full.Dispose();
+            subtitle.Dispose();
+        }
     }
 }
