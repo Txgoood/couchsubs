@@ -65,6 +65,7 @@ public partial class App : Application
             OpenInBrowser = url => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true }),
         };
         var window = new ShellWindow(controller);
+        window.Loaded += async (_, _) => await controller.PrepareSwitchSessionAsync();
         MainWindow = window;
         window.Show();
     }

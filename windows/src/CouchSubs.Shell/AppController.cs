@@ -61,7 +61,12 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
     private string? modelError;
     private Task? modelDownload;
 
-    private SubtitleServer server = new(DefaultServerPort);
+    private SubtitleServer server = SwitchReadyFile is null ? new(DefaultServerPort) : new(0, loopbackOnly: true);
+
+    private static string? SwitchReadyFile =>
+        Environment.GetEnvironmentVariable("COUCHSUBS_SWITCH_OUTPUT") == "1" &&
+        Environment.GetEnvironmentVariable("COUCHSUBS_SWITCH_READY_FILE") is { } path &&
+        Path.IsPathFullyQualified(path) ? path : null;
     private bool serverStarted;
     private IStreamSession? session;
     private IKeeper? keeper;
@@ -127,6 +132,8 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
         console = store.Load<RegisteredConsole>(StoreKeys.Console);
         tv = store.Load<LgTv>(StoreKeys.Tv);
         settings = settingsStore.Load();
+        if (SwitchReadyFile is not null)
+            settings = settings with { Source = GameSource.Pc, Dubbing = settings.Dubbing with { Enabled = true } };
         var dubbing = GameCastLibrary.InitializeGtaCatalog(settings.Dubbing);
         if (!ReferenceEquals(dubbing, settings.Dubbing))
         {
@@ -1805,6 +1812,9 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
         ScheduleWorldText(latest, previous);
     }
 
+    public Task PrepareSwitchSessionAsync() =>
+        SwitchReadyFile is null ? Task.CompletedTask : StartServerAsync();
+
     private async Task StartServerAsync()
     {
         if (serverStarted) return;
@@ -1816,11 +1826,17 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
         {
             // 8787 başka bir uygulamada; TV'ye adres her seferinde bildirildiği için herhangi bir boş port olur.
             server.ClientsChanged -= OnClientsChanged;
-            server = new SubtitleServer(0);
+            server = new SubtitleServer(0, loopbackOnly: SwitchReadyFile is not null);
             server.ClientsChanged += OnClientsChanged;
             ServerPort = await server.StartAsync();
         }
         serverStarted = true;
+        if (SwitchReadyFile is { } ready)
+        {
+            var temporary = ready + ".tmp";
+            await File.WriteAllTextAsync(temporary, ServerPort.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            File.Move(temporary, ready, overwrite: true);
+        }
     }
 
     private void OnClientsChanged(int count) => post(() =>

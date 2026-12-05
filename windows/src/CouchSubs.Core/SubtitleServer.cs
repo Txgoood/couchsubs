@@ -58,7 +58,7 @@ public interface ISubtitleSender
 /// TV uygulamasının bağlandığı yerel Server-Sent Events sunucusu.
 /// <c>GET /events</c> akışında <c>subtitle</c>, <c>clear</c> ve <c>style</c> olaylarını yayınlar.
 /// </summary>
-public sealed class SubtitleServer(int port = 8787) : ISubtitleSender, IDisposable
+public sealed class SubtitleServer(int port = 8787, bool loopbackOnly = false) : ISubtitleSender, IDisposable
 {
     private enum ClientKind { Tv, Obs, Switch }
 
@@ -113,7 +113,7 @@ public sealed class SubtitleServer(int port = 8787) : ISubtitleSender, IDisposab
     /// <summary>Sunucuyu başlatır ve dinlenen portu döner (<c>port: 0</c> ise rastgele seçilen port).</summary>
     public Task<int> StartAsync()
     {
-        var listener = new TcpListener(IPAddress.Any, port);
+        var listener = new TcpListener(loopbackOnly ? IPAddress.Loopback : IPAddress.Any, port);
         listener.Start();
         this.listener = listener;
         _ = AcceptLoop(listener);
