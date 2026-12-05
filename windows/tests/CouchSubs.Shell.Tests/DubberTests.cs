@@ -62,7 +62,9 @@ public class DubberTests
         audio.OnPlay = () =>
         {
             if (audio.Played != 1) return;
-            dubber.Speak([new SpokenLine("Old.", "Eski.")]);
+            var firstReplyVisible = true;
+            dubber.Speak([new SpokenLine("Old.", "Eski.")], () => firstReplyVisible);
+            firstReplyVisible = false;
             dubber.Speak([new SpokenLine("Latest.", "Son.")]);
         };
 
@@ -74,7 +76,7 @@ public class DubberTests
     }
 
     [Fact]
-    public async Task PcPlaybackKeepsTheWholeTurnAndPlaysTheNewestAvailableNextTurn()
+    public async Task PcPlaybackFinishesTheWholeTurnAndKeepsTwoShortRepliesInOrder()
     {
         var synth = new FakeSynth();
         var audio = new FakeAudio();
@@ -94,10 +96,10 @@ public class DubberTests
             new SpokenLine("Hey, soldier.", "Selam, asker.", "Andrew"),
             new SpokenLine("I still have it.", "Hâlâ bende.", "Andrew"),
         ]);
-        await WaitUntil(() => audio.Played == 2);
+        await WaitUntil(() => audio.Played == 3);
 
         Assert.Equal(0, audio.Stopped);
-        Assert.Equal(["Hey, soldier. I still have it.", "Latest."], played);
+        Assert.Equal(["Hey, soldier. I still have it.", "Old.", "Latest."], played);
     }
 
     [Fact]
@@ -155,6 +157,45 @@ public class DubberTests
         dubber.Speak([new SpokenLine("First.", "İlk.")], () => Volatile.Read(ref current));
         await WaitUntil(() => audio.Played == 2);
         Assert.Equal(replaces ? 1 : 0, audio.Stopped);
+    }
+
+    [Fact]
+    public async Task StopBeforePlaybackClearsTheQueueAndPreventsOldAudio()
+    {
+        var synth = new FakeSynth();
+        var audio = new FakeAudio();
+        using var server = new SubtitleServer(0);
+        await using var dubber = new Dubber(new FakeModel(synth), audio, () => server, () => 8787,
+            action => action()) { Output = DubbingOutput.Computer, FinishCurrentLine = true };
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        dubber.PlaybackStarted += line =>
+        {
+            if (line.English != "First.") return;
+            dubber.Stop();
+            stopped.TrySetResult();
+        };
+
+        dubber.Speak([new("First.", "İlk."), new("Queued.", "Sırada.", NewTurn: true)]);
+        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        dubber.Speak([new("Fresh.", "Yeni.")]);
+        await WaitUntil(() => audio.Played > 0);
+
+        Assert.Equal(1, audio.Played);
+        Assert.Equal(1, audio.Stopped);
+    }
+
+    [Fact]
+    public async Task ExpiredPcLineDoesNotReachSynthesis()
+    {
+        var synth = new FakeSynth();
+        var audio = new FakeAudio();
+        using var server = new SubtitleServer(0);
+        await using var dubber = new Dubber(new FakeModel(synth), audio, () => server, () => 8787,
+            action => action()) { Output = DubbingOutput.Computer, FinishCurrentLine = true };
+        dubber.Speak([new("Too late.", "Çok geç.") { PlayBeforeMs = Environment.TickCount64 - 1 }]);
+        await WaitUntil(() => dubber.LateLines == 1);
+        Assert.Empty(synth.Calls);
+        Assert.Equal(0, audio.Played);
     }
 
     [Fact]

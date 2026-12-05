@@ -122,6 +122,30 @@ internal sealed class FakeSender : ISubtitleSender
 
 public class SubtitlePipelineTests
 {
+    [Fact]
+    public async Task PcDialogueSpeaksInOrderEvenWhenSecondTranslationReturnsFirst()
+    {
+        const string first = "First reply.";
+        const string second = "Second reply.";
+        var translator = new GatedTranslator();
+        var sender = new FakeSender();
+        var pipeline = new SubtitlePipeline(new FakeReader(first, second), translator, sender)
+        {
+            KeepPendingDialogue = true
+        };
+        var spoken = new List<SpokenLine>();
+        pipeline.SpeechReady += (lines, _) => spoken.AddRange(lines);
+
+        await Run(pipeline, 2, waitEach: false);
+        await translator.Release(second).WaitAsync(TimeSpan.FromSeconds(2));
+        await translator.Release(first).WaitAsync(TimeSpan.FromSeconds(2));
+        await pipeline.WaitForTranslationsAsync();
+
+        Assert.Equal([first, second], spoken.Select(line => line.English));
+        Assert.All(spoken, line => Assert.NotNull(line.PlayBeforeMs));
+        Assert.Equal(["TR: " + second], sender.Sent);
+    }
+
     private sealed class RecoveringReader : ITextReader
     {
         private bool failed;

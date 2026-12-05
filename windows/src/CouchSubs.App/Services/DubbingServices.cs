@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.IO;
-using System.Runtime.InteropServices;
 using CouchSubs.Core;
 using CouchSubs.Core.Dubbing;
 using CouchSubs.Shell;
@@ -137,40 +136,4 @@ internal sealed class PocketDubbingModel : IDubbingModel
             await server.DisposeAsync();
         }
     }
-}
-
-/// <summary>Bellekteki WAV'ı Windows'un kendi sesiyle (winmm PlaySound) çalar; ek kitaplık gerekmez.</summary>
-internal sealed partial class WindowsAudioOutput : IAudioOutput
-{
-    private const uint SndAsync = 0x0001, SndMemory = 0x0004, SndNoDefault = 0x0002;
-    private readonly object gate = new();
-    /// <summary>Çalan ses bitene kadar bellekte sabit kalmalı.</summary>
-    private GCHandle playing;
-
-    public void Play(byte[] wav)
-    {
-        lock (gate)
-        {
-            PlaySound(0, 0, 0);
-            if (playing.IsAllocated) playing.Free();
-            playing = GCHandle.Alloc(wav, GCHandleType.Pinned);
-            var started = System.Diagnostics.Stopwatch.GetTimestamp();
-            var accepted = PlaySound(playing.AddrOfPinnedObject(), 0, SndMemory | SndAsync | SndNoDefault);
-            LiveDiagnostics.Record(accepted ? "dubbing.windows.accepted" : "dubbing.windows.failed",
-                System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
-        }
-    }
-
-    public void Stop()
-    {
-        lock (gate)
-        {
-            PlaySound(0, 0, 0);
-            if (playing.IsAllocated) playing.Free();
-        }
-    }
-
-    [LibraryImport("winmm.dll", EntryPoint = "PlaySoundW")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool PlaySound(nint sound, nint module, uint flags);
 }

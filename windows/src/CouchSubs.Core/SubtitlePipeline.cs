@@ -13,9 +13,20 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
     /// <summary>Kareler saniyede ~20 kez okunur; yaklaşık 0,3 sn boş kalan bölge altyazının kalktığı anlamına gelir.</summary>
     private readonly SubtitleStabilizer stabilizer = new(emptyFramesToClear: 6);
     private readonly Dictionary<int, Task> translations = [];
-    // Each new subtitle invalidates the previous translation request. Translators
-    // that support cancellation stop early; all others are still filtered by ID.
+    // New subtitles replace visual translation requests. PC dialogue can keep
+    // a few earlier requests for speech without putting stale text on screen.
     private CancellationTokenSource? latestTranslation;
+    private sealed record PendingDialogue(int Number, string Source, long Deadline, CancellationTokenSource Cancellation)
+    {
+        public bool Completed { get; set; }
+        public string? Translation { get; set; }
+    }
+    private readonly List<PendingDialogue> pendingDialogue = [];
+    private const int DialogueBudgetMilliseconds = 3000;
+    private const int DialogueBacklog = 3;
+    public bool KeepPendingDialogue { get; init; }
+    private int droppedDialogue;
+    public int DroppedDialogue => Volatile.Read(ref droppedDialogue);
     /// <summary>
     /// Her çeviri isteği sıra numarası alır. Hızlı konuşmada çeviriler sırasız dönebilir:
     /// daha yeni bir satırın çevirisi gösterilmediyse eski satırınki yine gösterilir.
@@ -185,12 +196,29 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
                     // translated subtitle before a delayed translation arrives.
                     sender.ClearForNewLine();
                     LogTranslationCleared();
-                    latestTranslation?.Cancel();
+                    if (!pendingDialogue.Any(item => ReferenceEquals(item.Cancellation, latestTranslation)))
+                        latestTranslation?.Cancel();
                     var tokenSource = new CancellationTokenSource();
                     latestTranslation = tokenSource;
                     var number = ++lastRequested;
                     var requestSpeech = speechEligible && !alreadyDispatched;
-                    if (requestSpeech) lastSpeechRequested = number;
+                    if (requestSpeech)
+                    {
+                        lastSpeechRequested = number;
+                        if (KeepPendingDialogue)
+                        {
+                            if (pendingDialogue.Count == DialogueBacklog)
+                            {
+                                var dropped = pendingDialogue[0];
+                                pendingDialogue.RemoveAt(0);
+                                if (!dropped.Completed) dropped.Cancellation.Cancel();
+                                Interlocked.Increment(ref droppedDialogue);
+                                LiveDiagnostics.Record("dubbing.translation_dropped", line: LiveDiagnostics.LineKey(dropped.Source));
+                            }
+                            pendingDialogue.Add(new(number, action.Text!, now + DialogueBudgetMilliseconds, tokenSource));
+                            tokenSource.CancelAfter(DialogueBudgetMilliseconds);
+                        }
+                    }
                     var current = session;
                     lineOnScreen = number;
                     TranslationStarting?.Invoke();
@@ -228,52 +256,84 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
     private async Task TranslateAndForget(string source, TextBox? box, int number, int current, bool speechEligible,
         CancellationTokenSource tokenSource)
     {
-        try { await Translate(source, box, number, current, speechEligible, tokenSource.Token); }
+        string? translated = null;
+        try { translated = await Translate(source, box, number, current, speechEligible, tokenSource.Token); }
         finally
         {
             lock (gate)
             {
                 translations.Remove(number);
                 if (ReferenceEquals(latestTranslation, tokenSource)) latestTranslation = null;
+                if (KeepPendingDialogue && speechEligible && current == session)
+                    CompletePendingDialogue(number, translated, current);
             }
             tokenSource.Dispose();
         }
     }
 
-    private async Task Translate(string source, TextBox? box, int number, int current, bool speechEligible,
+    private void CompletePendingDialogue(int number, string? translated, int current)
+    {
+        var completed = pendingDialogue.Find(item => item.Number == number);
+        if (completed is null) return;
+        completed.Translation = translated;
+        completed.Completed = true;
+        while (pendingDialogue.Count > 0)
+        {
+            var next = pendingDialogue[0];
+            var now = Environment.TickCount64;
+            if (!next.Completed && now <= next.Deadline) break;
+            pendingDialogue.RemoveAt(0);
+            if (now > next.Deadline)
+            {
+                if (!next.Completed) next.Cancellation.Cancel();
+                Interlocked.Increment(ref droppedDialogue);
+                LiveDiagnostics.Record("dubbing.translation_dropped", line: LiveDiagnostics.LineKey(next.Source));
+                continue;
+            }
+            if (string.IsNullOrWhiteSpace(next.Translation) || SpeechReady is not { } play) continue;
+            lastDispatchedSpeech = next.Source;
+            lastDispatchedSpeechSeen = now;
+            DispatchSpeech(play, next.Source, next.Translation, () => CanStartSpeech(current, next.Number), next.Deadline);
+        }
+    }
+
+    private async Task<string?> Translate(string source, TextBox? box, int number, int current, bool speechEligible,
         CancellationToken token)
     {
         string translated;
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
-            translated = await translator.TranslateAsync(source, token);
+            var translation = translator.TranslateAsync(source, token);
+            translated = KeepPendingDialogue && speechEligible
+                ? await translation.WaitAsync(token)
+                : await translation;
             LiveDiagnostics.Record("subtitle.translate", System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds,
                 line: LiveDiagnostics.LineKey(source));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
             // Another dialogue line started; cancellation is not a translation error.
-            return;
+            return null;
         }
         catch (Exception error)
         {
-            if (token.IsCancellationRequested) return;
+            if (token.IsCancellationRequested) return null;
             lock (gate)
             {
-                if (current != session || token.IsCancellationRequested) return;
+                if (current != session || token.IsCancellationRequested) return null;
                 // Model eksikse ya da geçici bir hata olduysa satır ekranda kaldıkça yeniden denenir.
                 LastError = (error as TranslatorException)?.Status;
                 if (number == lineOnScreen) stabilizer.ForgetSent();
             }
             TranslationResult?.Invoke(LastError);
-            return;
+            return null;
         }
 
         Action<IReadOnlyList<SpokenLine>, Func<bool>>? speech;
         lock (gate)
         {
-            if (current != session || token.IsCancellationRequested) return;
+            if (current != session || token.IsCancellationRequested) return null;
             LastError = null;
         }
         TranslationResult?.Invoke(null);
@@ -282,8 +342,9 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
         {
             // A newer English line already exists: never display an older
             // translation over it (old versions briefly showed stale text).
-            if (token.IsCancellationRequested || (number < lastRequested && number != lineOnScreen)) return;
-            if (number <= lastShown || !stabilizer.ShouldSend(source, translated)) return;
+            if (token.IsCancellationRequested) return null;
+            if (number < lastRequested && number != lineOnScreen) return translated;
+            if (number <= lastShown || !stabilizer.ShouldSend(source, translated)) return translated;
             lastShown = number;
             // Satır hâlâ ekrandaysa kalkınca silinir; kalktıysa okunacak kadar gösterilir.
             var duration = SubtitleDuration(translated, TimingMode);
@@ -296,15 +357,24 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
                 line: sentTranslationId);
             LastPair = (source, translated);
             LastBox = box;
-            speech = speechEligible && number == lastSpeechRequested ? SpeechReady : null;
+            speech = !KeepPendingDialogue && speechEligible && number == lastSpeechRequested ? SpeechReady : null;
             if (speech is not null)
             {
                 lastDispatchedSpeech = source;
                 lastDispatchedSpeechSeen = Environment.TickCount64;
             }
         }
-        var lines = speech is null ? null : translator.SpokenLines(source, translated);
-        if (speech is not null && KnownSpeaker is { } known)
+        PairShown?.Invoke(source, translated);
+        if (speech is not null)
+            DispatchSpeech(speech, source, translated, () => CanStartSpeech(current, number));
+        return translated;
+    }
+
+    private void DispatchSpeech(Action<IReadOnlyList<SpokenLine>, Func<bool>> speech, string source,
+        string translated, Func<bool> canStart, long? deadline = null)
+    {
+        var lines = translator.SpokenLines(source, translated);
+        if (KnownSpeaker is { } known)
         {
             var catalogLines = SubtitleDialogue.Parse(source, translated, known);
             if (catalogLines.Any(line => line.Speaker is { } name && known(name)) &&
@@ -312,17 +382,9 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
                     catalogLines.Where((line, index) => line.Speaker is not null && lines[index].Speaker is null).Any()))
                 lines = catalogLines;
         }
-        PairShown?.Invoke(source, translated);
-        if (speech is not null)
-        {
-            // Birçok ITextTranslator uygulaması SpokenLines özelliğini desteklemez ve boş
-            // liste döndürür. Çeviri TV'de görünürken sesin tamamen susmasını önle:
-            // konuşmacı ataması varsa koru, yoksa GÖSTERİLEN Türkçe metni seslendir.
-            var spoken = lines is { Count: > 0 } ? lines : SubtitleDialogue.Parse(source, translated);
-            var lineId = LiveDiagnostics.LineKey(translated);
-            speech(spoken.Select(line => line with { DiagnosticId = lineId }).ToArray(),
-                () => CanStartSpeech(current, number));
-        }
+        var spoken = lines is { Count: > 0 } ? lines : SubtitleDialogue.Parse(source, translated);
+        var lineId = LiveDiagnostics.LineKey(translated);
+        speech(spoken.Select(line => line with { DiagnosticId = lineId, PlayBeforeMs = deadline }).ToArray(), canStart);
     }
 
     private bool CanStartSpeech(int current, int number)
@@ -340,6 +402,9 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
             session++;
             latestTranslation?.Cancel();
             latestTranslation = null;
+            foreach (var pending in pendingDialogue)
+                if (!pending.Completed) pending.Cancellation.Cancel();
+            pendingDialogue.Clear();
             lineOnScreen = null;
             sourceMissingSince = null;
             previousSpeechReading = "";

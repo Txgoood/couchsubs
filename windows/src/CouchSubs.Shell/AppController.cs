@@ -661,6 +661,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
         if (pause)
         {
             pipeline?.Reset();
+            dubber?.Stop();
             server.Clear();
         }
         server.SendStyle(settings.Style);
@@ -1442,6 +1443,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
             IsPcMode ? new ReadScheduler(deepEvery: 6) : new ReadScheduler())
         {
             TimingMode = settings.Style.Timing,
+            KeepPendingDialogue = IsPcMode,
             ShowInterfaceFallback = !(IsPcMode && worldReader is not null),
             KnownSpeaker = label => settings.Dubbing.Cast.UsesGtaCatalog &&
                 GtaCharacterCatalog.MatchSpeaker(label) is not null
@@ -2150,7 +2152,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
                 $"TTS ort.: {latency.AverageMs:F0} ms · en yüksek: {latency.PeakMs} ms · " +
                 $"yavaş işlem: {latency.SlowCalls}" + Environment.NewLine +
                 $"Kuyruk: {timing.PendingLines}/{Dubber.Backlog} · geciken: {dubber?.LateLines ?? 0} · " +
-                $"tekrar bastırma: {dubber?.SuppressedDuplicates ?? 0}" + Environment.NewLine +
+                $"atlanan: {timing.DroppedLines + (pipeline?.DroppedDialogue ?? 0)} · tekrar bastırma: {dubber?.SuppressedDuplicates ?? 0}" + Environment.NewLine +
                 $"Konuşma algılama: {neural.InferenceCalls} işlem · {neural.InferenceErrors} hata" +
                 Environment.NewLine + audioStatus +
                 Environment.NewLine + health.Recommendation;
@@ -2357,12 +2359,23 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
     private static VoiceCast ActiveVoiceCast(DubbingSettings settings) =>
         settings.Cast.Copy(GameTitleDetector.Detect(settings.ActiveGame) == "GTA 6");
 
+    public IReadOnlyList<DubbingAudioDevice> PcDubbingDevices() =>
+        (services.Audio as IPcDubbingAudio)?.Devices() ?? [];
+
+    private void ConfigureDubbingAudio()
+    {
+        if (services.Audio is IPcDubbingAudio audio)
+            audio.ConfigurePcOutput(IsPcMode ? settings.Dubbing.PcAudioDeviceId : null,
+                IsPcMode && settings.Dubbing.PcDuckPxPlay);
+    }
+
     private Dubber? MakeDubber()
     {
         if (dubber is not null) return dubber;
         if (ActiveDubbing is not { } model || services.Audio is not { } fallbackAudio) return null;
         var audio = settings.Source != GameSource.Pc && settings.Dubbing.Output == DubbingOutput.Headset && pulseAudioActive && services.GameAudio is { } game
             ? (IAudioOutput)game : fallbackAudio;
+        ConfigureDubbingAudio();
         var made = new Dubber(model, audio, () => server, () => ServerPort, post)
         {
             Cast = ActiveVoiceCast(settings.Dubbing),
@@ -2398,7 +2411,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
         // voice embedding result; never invent a real character name.
         var recent = services.SpeakerDetector?.Latest;
         string? candidate = null;
-        if (settings.Source == GameSource.Pc && settings.Dubbing.AutoSpeakerTracking &&
+        if (settings.Source == GameSource.Pc && settings.Dubbing.AutoSpeakerTracking && canStart() &&
             recent is { FromReferenceBank: true, Confidence: >= 0.90f and <= 1f })
             candidate = recent.Name;
         else if (settings.Source == GameSource.Ps5 && settings.Dubbing.AutoSpeakerTracking)
@@ -2511,6 +2524,11 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
     private void DubbingSettingsChanged(DubbingSettings old)
     {
         var now = settings.Dubbing;
+        if (now.PcAudioDeviceId != old.PcAudioDeviceId || now.PcDuckPxPlay != old.PcDuckPxPlay)
+        {
+            dubber?.Stop();
+            ConfigureDubbingAudio();
+        }
         if (!string.Equals(now.ActiveGame, old.ActiveGame, StringComparison.OrdinalIgnoreCase))
             dubber?.SwitchCast(ActiveVoiceCast(now));
         else if (!ReferenceEquals(now.Cast, old.Cast) && dubber is not null)

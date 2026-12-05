@@ -13,6 +13,7 @@ public sealed record SpokenLine(string English, string Turkish, string? Speaker 
 {
     public bool IdentifiedByAudio { get; init; }
     public int? DiagnosticId { get; init; }
+    public long? PlayBeforeMs { get; init; }
 }
 
 /// <summary>Pocket TTS Turkish'in duygu etiketleri; etiketsiz cümle düz okunur.</summary>

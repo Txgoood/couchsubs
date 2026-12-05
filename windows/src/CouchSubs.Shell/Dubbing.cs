@@ -58,6 +58,8 @@ public sealed record DubbingSettings
     public DubbingEmotionMode EmotionMode { get; init; } = DubbingEmotionMode.Balanced;
     public DubbingEngine Engine { get; init; } = DubbingEngine.Natural;
     public DubbingOutput Output { get; init; } = DubbingOutput.Tv;
+    public string? PcAudioDeviceId { get; init; }
+    public bool PcDuckPxPlay { get; init; }
     /// <summary>Keep at least this percentage of PS5 game ambience while speaking (PULSE 3D mixer only).</summary>
     public int GameAtmospherePercent { get; init; } = 82;
     /// <summary>Turkish voice level on shared PULSE 3D output; other outputs are unaffected.</summary>
@@ -88,6 +90,14 @@ public interface IAudioOutput
 }
 
 /// <summary>İsteğe bağlı oyun+dublaj miks çıkışı; sıradan TV/PC modları bu arayüzü kullanmaz.</summary>
+public readonly record struct DubbingAudioDevice(string Id, string Name);
+
+public interface IPcDubbingAudio : IAudioOutput
+{
+    IReadOnlyList<DubbingAudioDevice> Devices();
+    void ConfigurePcOutput(string? deviceId, bool duckPxPlay);
+}
+
 public readonly record struct SpeechObservation(bool Voiced, float? Score, float? Rms);
 
 public interface INeuralSpeechDetector
@@ -165,6 +175,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
 {
     /// <summary>Bekleyen en çok cümle: fazlası eskiden başlayarak atlanır.</summary>
     public const int Backlog = 3;
+    internal const int PcQueueBudgetMilliseconds = 3000;
     private const string PreviewText = "Merhaba, oyundaki karakterleri Türkçe seslendireceğim.";
 
     private readonly object gate = new();
@@ -186,6 +197,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
     private Task<ReadySpeech?>? preparedDuringPlayback;
     private bool disposed;
     private bool working;
+    private bool pcDialogueWorking;
     private int generation;
     private int droppedLines;
     private int interruptedGenerations;
@@ -252,45 +264,44 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
     {
         if (lines.Count == 0) return;
         if (FinishCurrentLine && lines.Count > 1) lines = JoinSameSpeaker(lines);
-        if (canStart?.Invoke() == false)
+        if (lines[0].PlayBeforeMs is null && canStart?.Invoke() == false)
         {
             Interlocked.Add(ref lateLines, lines.Count);
             return;
         }
         lock (gate) if (disposed) return;
         PublishVoices();
-        bool interrupt;
         int number;
         lock (gate)
         {
-            if (SmartTiming && !timingPolicy.Accept(lines, Environment.TickCount64))
-                return;
-            droppedLines += queue.Count;
-            queue.Clear();
+            if (disposed) return;
             var submittedMs = Environment.TickCount64;
+            if (SmartTiming && !timingPolicy.Accept(lines, submittedMs))
+                return;
+            if (!FinishCurrentLine || !pcDialogueWorking)
+            {
+                droppedLines += queue.Count;
+                queue.Clear();
+            }
             foreach (var line in lines) queue.Enqueue((line, null, submittedMs, canStart));
             while (queue.Count > Backlog) { queue.Dequeue(); droppedLines++; }
-            // Keep the audible line and queue the latest subtitle for when it finishes.
-            if (finishingExpressiveLine)
+            if (FinishCurrentLine && pcDialogueWorking)
             {
-                if (FinishCurrentLine)
-                {
-                    if (preparedDuringPlayback is not null) activeLineCancellation?.Cancel();
-                    preparedDuringPlayback = Next(generation);
-                }
+                if (finishingExpressiveLine) preparedDuringPlayback ??= Next(generation);
                 return;
             }
+            if (finishingExpressiveLine) return;
             activeLineCancellation?.Cancel();
-            interrupt = working;
-            if (interrupt) interruptedGenerations++;
+            if (working)
+            {
+                interruptedGenerations++;
+                audio.Stop();
+                server().StopSpeech();
+            }
             working = true;
+            pcDialogueWorking = FinishCurrentLine;
             // Sıra ile kuşak aynı kilit altında değişir; eski döngü yeni cümleyi alamaz.
             number = ++generation;
-        }
-        if (interrupt)
-        {
-            audio.Stop();
-            server().StopSpeech();
         }
         _ = Task.Run(() => RunAsync(number));
     }
@@ -318,11 +329,12 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
     public void Preview(DubbingVoice voice)
     {
         lock (gate) if (disposed) return;
-        Stop();
         PublishVoices();
         int number;
         lock (gate)
         {
+            if (disposed) return;
+            Stop();
             queue.Enqueue((new SpokenLine("Listen.", PreviewText), voice, Environment.TickCount64, null));
             working = true;
             number = ++generation;
@@ -339,17 +351,15 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
             queue.Clear();
             preparedDuringPlayback = null;
             working = false;
+            pcDialogueWorking = false;
             finishingExpressiveLine = false;
             generation++;
-        }
-        lock (gate)
-        {
             timingPolicy.Reset();
             expressiveGuard.Reset();
             expressivePlanner.Reset();
+            audio.Stop();
+            server().StopSpeech();
         }
-        audio.Stop();
-        server().StopSpeech();
     }
 
     public async ValueTask DisposeAsync()
@@ -441,7 +451,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
             bool tooLate;
             lock (gate)
                 tooLate = SmartTiming && !timingPolicy.ShouldPlay(ready.SubmittedMs, Environment.TickCount64);
-            if (tooLate || ready.CanStart?.Invoke() == false)
+            if (tooLate || !IsQueuedLineCurrent(ready.Line, ready.SubmittedMs, ready.CanStart))
             {
                 Interlocked.Increment(ref lateLines);
                 next = Next(number);
@@ -463,6 +473,10 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                 if (!ready.Preview) PlaybackStarted?.Invoke(ready.Line);
                 await PlayAsync(ready, ready.Preview ? DubbingOutput.Computer : Output, number);
             }
+            catch (Exception error)
+            {
+                if (number == Generation) ReportFailure(error);
+            }
             finally
             {
                 lock (gate)
@@ -481,11 +495,16 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
         lock (gate)
         {
             if (number != generation) return;
-            if (queue.Count == 0) { working = false; return; }
+            if (queue.Count == 0) { working = pcDialogueWorking = false; return; }
         }
         // Bir cümle seslendirilemediyse sıradakilerle sürer.
         await RunAsync(number);
     }
+
+    private bool IsQueuedLineCurrent(SpokenLine line, long submittedMs, Func<bool>? canStart) =>
+        FinishCurrentLine
+            ? Environment.TickCount64 <= (line.PlayBeforeMs ?? submittedMs + PcQueueBudgetMilliseconds)
+            : canStart?.Invoke() != false;
 
     private Task<ReadySpeech?>? Next(int number)
     {
@@ -507,7 +526,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
             scope = castScope;
             voice = preview ?? cast.VoiceFor(line, out assigned);
         }
-        if (canStart?.Invoke() == false)
+        if (!IsQueuedLineCurrent(line, submittedMs, canStart))
         {
             lock (gate)
                 if (ReferenceEquals(activeLineCancellation, operationCancellation)) activeLineCancellation = null;
@@ -599,17 +618,21 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
             LiveDiagnostics.Record("dubbing.playback_request", now - ready.SubmittedMs, output.ToString(), line: line);
         }
         var milliseconds = (int)(speech.Duration * 1000);
-        if (output == DubbingOutput.Tv)
+        lock (gate)
         {
-            server().SendSpeech(wav, milliseconds);
-            // TV sesi ağdan alıp çalmaya biraz geç başlar; sıradaki cümle bunu kesmesin.
-            await WaitWhileCurrentAsync(milliseconds + 250, number);
+            if (disposed || number != generation) return;
+            if (ready.Line.PlayBeforeMs is { } deadline && Environment.TickCount64 > deadline)
+            {
+                Interlocked.Increment(ref lateLines);
+                return;
+            }
+            if (output == DubbingOutput.Tv) server().SendSpeech(wav, milliseconds);
+            else audio.Play(wav);
         }
-        else
-        {
-            audio.Play(wav);
-            await WaitWhileCurrentAsync(milliseconds + 60, number, FinishCurrentLine && !ready.Preview ? ready : null);
-        }
+
+        // TV sesi ağdan alıp çalmaya biraz geç başlar; sıradaki cümle bunu kesmesin.
+        await WaitWhileCurrentAsync(milliseconds + (output == DubbingOutput.Tv ? 250 : 60), number,
+            output != DubbingOutput.Tv && FinishCurrentLine && !ready.Preview ? ready : null);
     }
 
     /// <summary>Eski konuşma nesli iptal edilince tüm ses süresini beklemeden döner.</summary>
@@ -625,7 +648,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                 Task<ReadySpeech?>? replacement;
                 lock (gate) replacement = preparedDuringPlayback;
                 if (replacement is { IsCompletedSuccessfully: true } && replacement.Result is { } next &&
-                    Environment.TickCount64 - next.SubmittedMs >= 350 && next.CanStart?.Invoke() != false && !current())
+                    Environment.TickCount64 - next.SubmittedMs >= 350 && IsQueuedLineCurrent(next.Line, next.SubmittedMs, next.CanStart) && !current())
                 {
                     lock (gate)
                     {

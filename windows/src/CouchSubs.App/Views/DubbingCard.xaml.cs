@@ -111,6 +111,10 @@ public partial class DubbingCard : UserControl
         Progress.Value = controller.DubbingProgress;
         ProgressText.Text = Localizer.Current["Downloading voices… %lld%%"]
             .Replace("%lld", ((int)(controller.DubbingProgress * 100)).ToString()).Replace("%%", "%");
+        PcAudioPanel.Visibility = controller.IsPcMode ? Visibility.Visible : Visibility.Collapsed;
+        RemoteOutputPanel.Visibility = controller.IsPcMode ? Visibility.Collapsed : Visibility.Visible;
+        PcDuckPxPlay.IsChecked = settings.PcDuckPxPlay;
+        if (controller.IsPcMode && PcAudioDevice.ItemsSource is null) RefreshPcAudioDevices();
         (settings.Output switch
         {
             DubbingOutput.Tv => OnTv,
@@ -118,7 +122,7 @@ public partial class DubbingCard : UserControl
             DubbingOutput.Headset => OnHeadset,
             _ => OnComputer
         }).IsChecked = true;
-        AtmospherePanel.Visibility = settings.Output == DubbingOutput.Headset
+        AtmospherePanel.Visibility = !controller.IsPcMode && settings.Output == DubbingOutput.Headset
             ? Visibility.Visible : Visibility.Collapsed;
         foreach (ComboBoxItem option in AtmosphereModePicker.Items)
             option.IsSelected = string.Equals(option.Tag as string, settings.AtmosphereMode.ToString(), StringComparison.Ordinal);
@@ -635,6 +639,38 @@ public partial class DubbingCard : UserControl
 
     private void OnEnabled(object sender, RoutedEventArgs e) =>
         Update(s => s with { Dubbing = s.Dubbing with { Enabled = Enabled.IsChecked == true } });
+
+    private void RefreshPcAudioDevices()
+    {
+        if (controller is null) return;
+        var selected = controller.Settings.Dubbing.PcAudioDeviceId ?? "";
+        var devices = controller.PcDubbingDevices().ToList();
+        devices.Insert(0, new("", "Windows varsayılan çıkışı"));
+        if (!devices.Any(device => device.Id == selected))
+            devices.Add(new(selected, "Seçili aygıt bağlı değil · varsayılan çıkış kullanılır"));
+
+        var wasLoading = loading;
+        loading = true;
+        PcAudioDevice.DisplayMemberPath = nameof(DubbingAudioDevice.Name);
+        PcAudioDevice.SelectedValuePath = nameof(DubbingAudioDevice.Id);
+        PcAudioDevice.ItemsSource = devices;
+        PcAudioDevice.SelectedValue = selected;
+        loading = wasLoading;
+    }
+
+    private void OnPcAudioDevicesOpened(object sender, EventArgs e) => RefreshPcAudioDevices();
+
+    private void OnPcAudioDeviceChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (PcAudioDevice.SelectedValue is string id)
+            Update(s => s with { Dubbing = s.Dubbing with { PcAudioDeviceId = id.Length > 0 ? id : null } });
+    }
+
+    private void OnPcDuckChanged(object sender, RoutedEventArgs e)
+    {
+        if (sender is CheckBox check)
+            Update(s => s with { Dubbing = s.Dubbing with { PcDuckPxPlay = check.IsChecked == true } });
+    }
 
     private void OnOutput(object sender, RoutedEventArgs e)
     {
