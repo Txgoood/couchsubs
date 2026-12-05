@@ -122,6 +122,43 @@ internal sealed class FakeSender : ISubtitleSender
 
 public class SubtitlePipelineTests
 {
+    private sealed class RecoveringReader : ITextReader
+    {
+        private bool failed;
+        public string Read(Frame image)
+        {
+            if (failed) return "We're ready to leave.";
+            failed = true;
+            throw new InvalidOperationException("OCR unavailable");
+        }
+    }
+
+    [Fact]
+    public async Task OcrFailureRetriesTheSameFrameAndReportsRecovery()
+    {
+        var pipeline = new SubtitlePipeline(new RecoveringReader(), new FakeTranslator(), new FakeSender());
+        var results = new List<Exception?>();
+        pipeline.OcrResult += results.Add;
+        var frame = Frame.Blank(80, 60);
+        var region = new CropRegion(0, 1, 0, 1);
+
+        await pipeline.ProcessAreaAsync(frame, region);
+        await pipeline.ProcessAreaAsync(frame, region);
+
+        Assert.Collection(results, error => Assert.IsType<InvalidOperationException>(error), Assert.Null);
+    }
+
+    [Fact]
+    public void BlackFrameDetectionIgnoresAlphaAndHandlesPaddedRows()
+    {
+        var pixels = new byte[24];
+        pixels[3] = 255;
+        var frame = new Frame(pixels, 2, 2, 12);
+        Assert.True(frame.IsBlack());
+        pixels[16] = 20;
+        Assert.False(frame.IsBlack());
+    }
+
     private static readonly Frame Image = Frame.Blank(64, 64);
 
     private static async Task Run(SubtitlePipeline pipeline, int frames, bool waitEach = true)

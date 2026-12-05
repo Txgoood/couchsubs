@@ -27,6 +27,7 @@ public partial class SettingsWindow : Window
     {
         this.controller = controller;
         InitializeComponent();
+        DataContext = controller;
         SelectSection(0);
         var version = Assembly.GetEntryAssembly()?.GetName().Version;
         BuildInfo.Text = version is null ? "" : $"CouchSubs v{version.Major}.{version.Minor}.{version.Build} · Build #{version.Revision}";

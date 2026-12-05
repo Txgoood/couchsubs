@@ -101,11 +101,18 @@ internal sealed class PocketDubbingModel : IDubbingModel
     {
         private readonly object gate = new();
         private Task<PocketTtsServer>? ready;
+        private bool disposed;
 
         // 438 MB'lık yerel kopyalama arayüz iş parçacığını kilitlemesin.
         private Task<PocketTtsServer> Server()
         {
-            lock (gate) return ready ??= Task.Run(createServer);
+            lock (gate)
+            {
+                if (disposed) throw new ObjectDisposedException(nameof(Synthesizer));
+                if (ready is null || ready.IsFaulted || ready.IsCanceled)
+                    ready = Task.Run(createServer);
+                return ready;
+            }
         }
 
         public async Task StartAsync(CancellationToken cancellationToken = default) =>
@@ -117,9 +124,17 @@ internal sealed class PocketDubbingModel : IDubbingModel
         public async ValueTask DisposeAsync()
         {
             Task<PocketTtsServer>? existing;
-            lock (gate) existing = ready;
-            if (existing is not null)
-                await (await existing).DisposeAsync();
+            lock (gate)
+            {
+                if (disposed) return;
+                disposed = true;
+                existing = ready;
+            }
+            if (existing is null) return;
+            PocketTtsServer server;
+            try { server = await existing; }
+            catch (Exception) when (existing.IsFaulted || existing.IsCanceled) { return; }
+            await server.DisposeAsync();
         }
     }
 }

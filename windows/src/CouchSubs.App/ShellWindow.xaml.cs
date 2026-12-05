@@ -28,6 +28,7 @@ public partial class ShellWindow : Window
         SourceInitialized += (_, _) =>
         {
             hotkeys = new GlobalHotkeys(new WindowInteropHelper(this).Handle, OnHotkey);
+            hotkeys.RegistrationWarning += warning => controller.HotkeyWarning = warning;
             hotkeys.Configure(controller.Settings);
             hotkeys.Enabled = controller.IsRunning;
         };

@@ -30,7 +30,7 @@ public enum HotkeyAction
 /// <summary>
 /// Genel kısayollar (default Num 0, 1, 2, 3, 8 and F11/F12): kullanıcı kumandayla oynarken bilgisayardaki pencere arka planda olsa da çalışır.
 /// Kısayollar yalnız <see cref="Enabled"/> iken tutulur; böylece çeviri kapalıyken sayı tuşları diğer uygulamalarda
-/// (Excel gibi) normal çalışır. Tuş başka bir uygulamada kullanılıyorsa sessizce atlanır.
+/// (Excel gibi) normal çalışır. Kaydedilemeyen tuşlar arayüzde gösterilir.
 /// </summary>
 public sealed partial class GlobalHotkeys : IDisposable
 {
@@ -65,6 +65,7 @@ public sealed partial class GlobalHotkeys : IDisposable
     private readonly Action<HotkeyAction> pressed;
     private readonly List<int> registered = [];
     private bool enabled;
+    public event Action<string?>? RegistrationWarning;
     private readonly uint[] configuredKeys = Keys.Select(k => k.VirtualKey).ToArray();
 
     /// <summary>Apply seven non-conflicting shortcuts, and register immediately when running.</summary>
@@ -112,22 +113,29 @@ public sealed partial class GlobalHotkeys : IDisposable
 
     private void Register()
     {
+        List<string> failed = [];
         for (var index = 0; index < Keys.Length; index++)
         {
-            var id = FirstId + index;
-            if (RegisterHotKey(window, id, ModNoRepeat, configuredKeys[index])) registered.Add(id);
+            var key = configuredKeys[index];
+            RegisterKey(FirstId + index, ModNoRepeat, key, HotkeyAssignments.KeyLabel((int)key));
         }
         const uint controlAndShift = 0x0006;
-        if (RegisterHotKey(window, InspectionId, ModNoRepeat | controlAndShift, 0x78))
-            registered.Add(InspectionId);
-        if (RegisterHotKey(window, SmoothVideoId, ModNoRepeat | controlAndShift, 0x77))
-            registered.Add(SmoothVideoId);
+        RegisterKey(InspectionId, ModNoRepeat | controlAndShift, 0x78, "Ctrl+Shift+F9");
+        RegisterKey(SmoothVideoId, ModNoRepeat | controlAndShift, 0x77, "Ctrl+Shift+F8");
+        RegistrationWarning?.Invoke(failed.Count == 0 ? null : "Kaydedilemeyen kısayollar: " + string.Join(", ", failed));
+
+        void RegisterKey(int id, uint modifiers, uint key, string label)
+        {
+            if (RegisterHotKey(window, id, modifiers, key)) registered.Add(id);
+            else failed.Add(label);
+        }
     }
 
     private void Unregister()
     {
         foreach (var id in registered) UnregisterHotKey(window, id);
         registered.Clear();
+        RegistrationWarning?.Invoke(null);
     }
 
     private IntPtr Hook(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)

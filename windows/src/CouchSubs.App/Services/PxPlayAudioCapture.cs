@@ -10,20 +10,31 @@ internal sealed class PxPlayAudioCapture : IPxPlayAudioCapture
     private const int Rate = 48000;
     private const int Channels = 2;
 
-    public async Task CaptureAsync(Action<short[], int, int> receive, CancellationToken token)
+    public async Task CaptureAsync(Action<short[], int, int> receive, Action<string?> report, CancellationToken token)
     {
         if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348)) return;
         while (!token.IsCancellationRequested)
         {
-            var processes = Process.GetProcessesByName("PXPlay");
+            Process[] processes = [];
             try
             {
-                if (processes.Length == 1)
-                    await CaptureProcessAsync(processes[0], receive, token).ConfigureAwait(false);
+                processes = Process.GetProcessesByName("PXPlay");
+                var visible = processes.Where(process => process.MainWindowHandle != IntPtr.Zero).ToArray();
+                var target = visible.Length == 1 ? visible[0] : processes.Length == 1 ? processes[0] : null;
+                if (target is null)
+                    report(processes.Length == 0 ? "PXPlay ses yakalama: PXPlay bekleniyor."
+                        : "PXPlay ses yakalama: birden çok süreç var. Tek oyun penceresi açık bırak.");
+                else
+                {
+                    await CaptureProcessAsync(target, receive, token, () => report(null)).ConfigureAwait(false);
+                    if (!token.IsCancellationRequested) report("PXPlay kapandı. Ses yakalama yeniden bağlanmayı bekliyor.");
+                }
             }
-            catch (Exception error) when (error is COMException or InvalidOperationException or TimeoutException)
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+            catch (Exception error)
             {
-                Trace.TraceWarning("PXPlay audio capture: {0}", error.Message);
+                Trace.TraceWarning("PXPlay audio capture: {0}", error);
+                report("PXPlay sesi yakalanamadı. Yeniden deneniyor. " + error.Message);
             }
             finally
             {
@@ -34,7 +45,7 @@ internal sealed class PxPlayAudioCapture : IPxPlayAudioCapture
     }
 
     internal static async Task CaptureProcessAsync(Process process, Action<short[], int, int> receive,
-        CancellationToken token)
+        CancellationToken token, Action? started = null)
     {
         using var activation = new AudioActivation(process.Id);
         var audio = await activation.OpenAsync(token).ConfigureAwait(false);
@@ -50,6 +61,7 @@ internal sealed class PxPlayAudioCapture : IPxPlayAudioCapture
             audio.GetService(ref captureId, out var service);
             capture = (ICaptureClient)service;
             audio.Start();
+            started?.Invoke();
             var packet = new short[Rate * Channels / 10];
             var used = 0;
             long packetStarted = 0;

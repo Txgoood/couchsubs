@@ -56,6 +56,9 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
     private bool frameUpdateQueued;
     private string? startError;
     private string? pcCaptureError;
+    private string? ocrError;
+    private string? pxPlayAudioStatus;
+    private string? hotkeyWarning;
     private bool modelDownloading;
     private double modelProgress;
     private string? modelError;
@@ -127,6 +130,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
         console = store.Load<RegisteredConsole>(StoreKeys.Console);
         tv = store.Load<LgTv>(StoreKeys.Tv);
         settings = settingsStore.Load();
+        OcrMissing = !services.HasOcrLanguage(settings.SourceLanguage);
         var dubbing = GameCastLibrary.InitializeGtaCatalog(settings.Dubbing);
         if (!ReferenceEquals(dubbing, settings.Dubbing))
         {
@@ -168,6 +172,9 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
     public bool PxPlaySpeakerAvailable => IsPcMode && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348) &&
         services.PxPlayAudio is not null && services.SpeakerDetector is not null && services.NeuralSpeech is not null;
     public IReadOnlyList<GameDisplay> PcDisplays => services.GameScreen?.Displays() ?? [];
+    public string? OcrError { get => ocrError; private set => Set(ref ocrError, value); }
+    public string? PxPlayAudioStatus { get => pxPlayAudioStatus; private set => Set(ref pxPlayAudioStatus, value); }
+    public string? HotkeyWarning { get => hotkeyWarning; set => Set(ref hotkeyWarning, value); }
     public string? PcCaptureError { get => pcCaptureError; private set => Set(ref pcCaptureError, value); }
     public string? StartError { get => startError; private set => Set(ref startError, value); }
     public event Action<string, int, string, TextBox?, IReadOnlyList<SubtitleDisplayLine>?>? PcSubtitleReady;
@@ -220,6 +227,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
             server.SendStyle(value.Style);
             if (old.Style.Timing != value.Style.Timing && pipeline is not null)
                 pipeline.TimingMode = value.Style.Timing;
+            if (old.SourceLanguage != value.SourceLanguage) OcrMissing = !services.HasOcrLanguage(value.SourceLanguage);
             if (old.Dubbing != value.Dubbing) DubbingSettingsChanged(old.Dubbing);
             var gameChanged = !string.Equals(old.Dubbing.ActiveGame, value.Dubbing.ActiveGame,
                 StringComparison.OrdinalIgnoreCase);
@@ -1211,7 +1219,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
                         var adaptive = settings.PcPerformanceProfile && settings.AutoWorldText;
                         var fullInterval = inspection || manual ? 130 : adaptive
                             ? Volatile.Read(ref pcFullCaptureInterval) : world ? 400 : settings.AutoWorldText ? 1200 : 2500;
-                        if (lastFullCapture == 0 || now - lastFullCapture >= fullInterval)
+                        if (lastError is not null || lastFullCapture == 0 || now - lastFullCapture >= fullInterval)
                         {
                             HandleFrame(capture.Capture(display), generation);
                             lastFullCapture = now;
@@ -1267,10 +1275,17 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
                         return;
                     var receive = detector.CapturePacket(pcm, channels, rate);
                     speech.Analyze(pcm, channels, rate, receive);
-                }, token).ConfigureAwait(false);
+                }, status => post(() =>
+                {
+                    if (IsCurrentSession(generation) && !token.IsCancellationRequested) PxPlayAudioStatus = status;
+                }), token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-            catch (Exception error) { Trace.TraceWarning("PXPlay audio: {0}", error.Message); }
+            catch (Exception error)
+            {
+                Trace.TraceWarning("PXPlay audio: {0}", error);
+                post(() => { if (IsCurrentSession(generation)) PxPlayAudioStatus = "PXPlay ses yakalama durdu. " + error.Message; });
+            }
         });
     }
 
@@ -1285,6 +1300,8 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
 
     public void Stop()
     {
+        PxPlayAudioStatus = null;
+        OcrError = null;
         lock (frameGate)
         {
             Interlocked.Increment(ref sessionGeneration);
@@ -1400,6 +1417,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
     /// <summary>Okuma hattını güncel dillerle (yeniden) kurar.</summary>
     private void MakePipeline()
     {
+        OcrError = null;
         var scope = CurrentTranslationMemoryScope;
         pipeline?.Reset();
         pipeline = null;
@@ -1434,6 +1452,22 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
                 if (ReferenceEquals(pipeline, built))
                     services.SpeakerDetector?.ObserveSubtitle(subtitlesPaused ? null : name, utterance, now);
             };
+        var ocrFailures = 0;
+        built.OcrResult += error =>
+        {
+            var count = error is null ? 0 : Interlocked.Increment(ref ocrFailures);
+            if (error is null && Interlocked.Exchange(ref ocrFailures, 0) == 0) return;
+            if (error is not null)
+            {
+                if (count == 1) Trace.TraceWarning("Subtitle OCR: {0}", error);
+                LiveDiagnostics.Record("subtitle.ocr_failed", source: error.GetType().Name, samples: count);
+            }
+            post(() =>
+            {
+                if (ReferenceEquals(pipeline, built))
+                    OcrError = error is null ? null : $"Altyazı okunamadı ({count}). Yeniden deneniyor.";
+            });
+        };
         built.PairShown += (source, translation) =>
         {
             InspectionSubtitle?.Invoke(source, translation);
@@ -1775,9 +1809,9 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
             if (cropped) await current.ProcessAreaAsync(frame, region);
             else await current.ProcessAsync(frame, region);
         }
-        catch
+        catch (Exception error)
         {
-            // Tek bir karenin okunamaması akışı durdurmaz.
+            Trace.TraceWarning("Subtitle frame: {0}", error);
         }
         finally
         {

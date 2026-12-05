@@ -73,6 +73,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
     /// <summary>Türkçe altyazılardan konuşma olarak değerlendirilen satırlar.</summary>
     public event Action<IReadOnlyList<SpokenLine>, Func<bool>>? SpeechReady;
     public event Action? TranslationStarting;
+    public event Action<Exception?>? OcrResult;
     public bool IsTranslating => Volatile.Read(ref latestTranslation) is not null;
     /// <summary>Her çeviri denemesinden sonra çağrılır (başarılıysa null).</summary>
     public event Action<TranslatorStatus?>? TranslationResult;
@@ -109,10 +110,22 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
                     schedule.Record(read.Text);
                     lastReading = read;
                 }
+                OcrResult?.Invoke(null);
                 return read;
             }
-            catch { return Reading.Empty; }
+            catch (Exception error)
+            {
+                lock (gate)
+                {
+                    if (readSession != session) return null;
+                    schedule.Reset();
+                    lastReading = Reading.Empty;
+                }
+                OcrResult?.Invoke(error);
+                return null;
+            }
         });
+        if (raw is null) return;
         // Kumanda ipuçları ("R2 Swing") altyazı değildir; çevrilmez, yeri de altyazının yerine katılmaz.
         // Yazı tanımanın uydurduğu sözcük çöpleri ("ou$3e") de çevirmene gitmez.
         // Alandaki menü ve köşe göstergeleri de altyazı değildir; yalnız altyazı bloğu çevrilir ve kutusu ona göre olur.

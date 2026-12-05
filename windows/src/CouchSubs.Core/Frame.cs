@@ -10,6 +10,19 @@ public sealed class Frame(byte[] pixels, int width, int height, int stride)
     public int Height { get; } = height;
     public int Stride { get; } = stride;
 
+    public bool IsBlack()
+    {
+        // Sample the full frame and ignore alpha, which GDI does not guarantee.
+        if (Width == 0 || Height == 0) return false;
+        for (var y = 0; y < Height; y += Math.Max(1, Height / 32))
+        for (var x = 0; x < Width; x += Math.Max(1, Width / 32))
+        {
+            var pixel = y * Stride + x * 4;
+            if ((Pixels[pixel] | Pixels[pixel + 1] | Pixels[pixel + 2]) != 0) return false;
+        }
+        return true;
+    }
+
     public static Frame Blank(int width, int height) => new(new byte[width * height * 4], width, height, width * 4);
 
     /// <summary>Yerel kodun verdiği tamponun kopyası (tampon yalnız geri çağrı süresince geçerlidir).</summary>

@@ -29,7 +29,7 @@ public sealed record GameDisplay(string Id, string Name, bool Primary);
 
 public interface IPxPlayAudioCapture
 {
-    Task CaptureAsync(Action<short[], int, int> receive, CancellationToken token);
+    Task CaptureAsync(Action<short[], int, int> receive, Action<string?> report, CancellationToken token);
 }
 
 public interface IGameScreenCapture

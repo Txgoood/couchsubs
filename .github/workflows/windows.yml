@@ -2,7 +2,7 @@
 # Windows uygulaması: yerel DLL'i (libchiaki + FFmpeg) MSYS2 ile derler, .NET testlerini koşar,
 # uygulamayı tek klasör olarak yayınlar.
 name: windows
-# Paired Windows v0.3.38 (Build #188) + webOS v0.9.66 (Build #188).
+# Paired Windows v0.3.39 (Build #189) + webOS v0.9.67 (Build #189).
 
 on:
   push:
@@ -18,7 +18,7 @@ on:
 
 env:
   FFMPEG_VERSION: "7.1.2"
-  CouchSubsOnnxDirectML: "${{ github.ref_name == 'feat/windows-four-priority-test' || github.ref_name == 'feat/windows-positioned-menu-translation' || github.ref_name == 'feat/windows-translation-clip-and-npc' }}"
+  CouchSubsOnnxDirectML: "true"
 
 jobs:
   native:
@@ -222,7 +222,7 @@ jobs:
       # Always expose the standalone IPK separately from the Windows EXE artifact.
       - uses: actions/upload-artifact@v4
         with:
-          name: couchsubs-webos-v0.9.66-build188-ipk
+          name: couchsubs-webos-v0.9.67-build189-ipk
           path: dist/tv-app/*.ipk
           if-no-files-found: error
 

@@ -84,7 +84,13 @@ internal sealed class WindowsGameScreenCapture : IGameScreenCapture
             $"{(screen.Primary ? "Birincil ekran" : "Bağlı monitör")} {index + 1} — {screen.Bounds.Width}×{screen.Bounds.Height} ({screen.Id})",
             screen.Primary)).ToArray();
 
-    public Frame Capture(string displayId) => CaptureBounds(BoundsFor(displayId));
+    public Frame Capture(string displayId)
+    {
+        var frame = CaptureBounds(BoundsFor(displayId));
+        if (frame.IsBlack())
+            throw new InvalidOperationException("Oyun ekranı siyah. PXPlay’i pencereli veya kenarlıksız modda dene.");
+        return frame;
+    }
 
     public Frame CaptureSubtitle(string displayId, CropRegion region)
     {

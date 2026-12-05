@@ -266,6 +266,8 @@
                         <TextBlock Text="Kısayollar" Style="{StaticResource HeadlineText}" Margin="0,0,0,12" />
                         <c:Card Title="Tuş atamaları">
                             <StackPanel>
+                                <TextBlock Text="{Binding HotkeyWarning}" Foreground="{DynamicResource dangerBrush}"
+                                           TextWrapping="Wrap" Visibility="{Binding HotkeyWarning, Converter={StaticResource VisibleIf}}" />
                                 <TextBlock Text="Her işlev için farklı bir F1–F11 veya Num 0–9 tuşu seç."
                                            Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,0,0,12" />
                                 <DockPanel Margin="0,0,0,10" LastChildFill="True">

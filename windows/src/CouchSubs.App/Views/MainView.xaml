@@ -56,6 +56,13 @@
                 </StackPanel>
             </c:Card>
 
+            <TextBlock Text="{Binding OcrError}" TextWrapping="Wrap" Margin="0,0,0,8"
+                       Foreground="{DynamicResource dangerBrush}" Visibility="{Binding OcrError, Converter={StaticResource VisibleIf}}" />
+            <TextBlock Text="{Binding PxPlayAudioStatus}" TextWrapping="Wrap" Margin="0,0,0,8"
+                       Foreground="{DynamicResource dangerBrush}" Visibility="{Binding PxPlayAudioStatus, Converter={StaticResource VisibleIf}}" />
+            <TextBlock Text="{Binding HotkeyWarning}" TextWrapping="Wrap" Margin="0,0,0,8"
+                       Foreground="{DynamicResource dangerBrush}" Visibility="{Binding HotkeyWarning, Converter={StaticResource VisibleIf}}" />
+
             <!-- Başlat / Durdur -->
             <Button x:Name="Toggle" HorizontalAlignment="Stretch" MinHeight="{DynamicResource size.primaryActionHeight}" Click="OnToggle"
                     IsEnabled="{Binding IsStarting, Converter={StaticResource Not}}">
