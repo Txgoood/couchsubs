@@ -6,6 +6,7 @@ using CouchSubs.Core.LgTv;
 using CouchSubs.RemotePlay;
 using CouchSubs.Shell;
 using System.Collections.Concurrent;
+using System.Threading.Channels;
 
 namespace CouchSubs.Shell.Tests;
 
@@ -110,6 +111,36 @@ internal sealed class FakePcScreens : IGameScreenCapture
     }
 }
 
+internal sealed class FakePxPlayCapture : IPxPlayAudioCapture
+{
+    internal sealed record Session(Action<short[], int, int> Receive, Action<string?> Report,
+        Task Ended, Action Drop);
+    internal Channel<Session> Sessions { get; } = Channel.CreateUnbounded<Session>();
+
+    public async Task CaptureAsync(Action<short[], int, int> receive, Action<string?> report, CancellationToken token)
+    {
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var drop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Sessions.Writer.TryWrite(new(receive, report, ended.Task,
+            () => drop.TrySetException(new IOException("Capture disconnected."))));
+        try { await drop.Task.WaitAsync(token); }
+        finally { ended.TrySetResult(); }
+    }
+}
+
+internal sealed class FakePxPlayInference : IAutomaticSpeakerDetector, INeuralSpeechDetector
+{
+    public int Packets;
+    public SpeakerIdentityResult Latest => new(null, SpeakerIdentitySource.Uncertain, 0);
+    public bool Ready => true;
+    public bool RecentSpeech => true;
+    public void Start() { }
+    public void Stop() { }
+    public void Push(short[] pcm, int channels, int rate) { }
+    public void Push(short[] pcm, int channels, int rate, bool speechConfirmed) =>
+        Interlocked.Increment(ref Packets);
+}
+
 internal sealed class FakeServices : IAppServices
 {
     public List<ConsoleInfo> Consoles { get; } = [new("192.168.1.253", "PS5-789", true)];
@@ -132,6 +163,9 @@ internal sealed class FakeServices : IAppServices
     public ITranslationMemory? TranslationMemory { get; set; }
     public IGameScreenCapture? GameScreen { get; set; } = new FakePcScreens();
     public IFirewall? Firewall { get; set; }
+    public IPxPlayAudioCapture? PxPlayAudio { get; set; }
+    public INeuralSpeechDetector? NeuralSpeech { get; set; }
+    public IAutomaticSpeakerDetector? SpeakerDetector { get; set; }
     ITranslationModel IAppServices.Translation => Translation;
     public OnlineKeyCheck KeyCheck { get; set; } = new(OnlineKeyState.Valid, 10, 500_000);
     public List<string> CheckedKeys { get; } = [];
@@ -247,6 +281,64 @@ public class AppControllerTests
 
     internal static AppController Make(FakeServices? services = null, MemoryStore? store = null, MemorySettings? settings = null, FakeSleep? sleep = null) =>
         new(services ?? new FakeServices(), store ?? new MemoryStore(), settings ?? new MemorySettings(), sleep ?? new FakeSleep(), Localizer.ForLanguage("en"), action => action());
+
+    [Fact]
+    public async Task PcSessionStartsAndStopsPxPlayAudioWhenDubbingChanges()
+    {
+        var capture = new FakePxPlayCapture();
+        var inference = new FakePxPlayInference();
+        var settings = new MemorySettings();
+        settings.Save(new UserSettings { Source = GameSource.Pc });
+        using var controller = Make(new FakeServices
+        {
+            PxPlayAudio = capture,
+            NeuralSpeech = inference,
+            SpeakerDetector = inference,
+        }, settings: settings);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+
+        await controller.StartAsync();
+        Assert.True(controller.IsRunning);
+        Assert.False(capture.Sessions.Reader.TryRead(out _));
+
+        void SetDubbing(bool enabled, SpeechDetectionEngine detection = SpeechDetectionEngine.Automatic) =>
+            controller.Settings = controller.Settings with
+            {
+                Dubbing = controller.Settings.Dubbing with { Enabled = enabled, SpeechDetection = detection }
+            };
+
+        SetDubbing(true);
+        var first = await capture.Sessions.Reader.ReadAsync(timeout.Token);
+        first.Receive([1, 1], 2, 48000);
+        first.Report("PXPlay bekleniyor.");
+        Assert.Equal(1, inference.Packets);
+        Assert.NotNull(controller.PxPlayAudioStatus);
+
+        SetDubbing(true, SpeechDetectionEngine.TextOnly);
+        first.Receive([1, 1], 2, 48000);
+        first.Report("previous session");
+        Assert.Equal(1, inference.Packets);
+        Assert.Null(controller.PxPlayAudioStatus);
+
+        SetDubbing(true);
+        var second = await capture.Sessions.Reader.ReadAsync(timeout.Token);
+        Assert.True(first.Ended.IsCompletedSuccessfully);
+        second.Receive([1, 1], 2, 48000);
+        Assert.Equal(2, inference.Packets);
+
+        second.Drop();
+        var recovered = await capture.Sessions.Reader.ReadAsync(timeout.Token);
+        Assert.True(second.Ended.IsCompletedSuccessfully);
+        recovered.Report(null);
+        recovered.Receive([1, 1], 2, 48000);
+        Assert.Equal(3, inference.Packets);
+        Assert.Null(controller.PxPlayAudioStatus);
+
+        SetDubbing(false);
+        await recovered.Ended.WaitAsync(timeout.Token);
+        Assert.True(controller.IsRunning);
+        Assert.False(settings.Load().Dubbing.Enabled);
+    }
 
     [Fact]
     public void MenuTranslationIsOptInToPreserveExistingGamePerformance()

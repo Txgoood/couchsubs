@@ -52,6 +52,17 @@ public class SubtitleServerTests
     }
 
     [Fact]
+    public async Task PcAndTvListenersCannotShareASubtitlePort()
+    {
+        using var pc = new SubtitleServer(0);
+        var port = await pc.StartAsync();
+        using var tv = new SubtitleServer(port, listenOnLan: true);
+
+        await Assert.ThrowsAsync<SocketException>(() => tv.StartAsync());
+        Assert.Contains("couchsubs", await Http.GetStringAsync($"http://127.0.0.1:{port}/hello"));
+    }
+
+    [Fact]
     public async Task TvServerRestrictsSubtitlesAndAudioToTheConfiguredPeer()
     {
         if (LocalLanAddress() is not { } lan) return;

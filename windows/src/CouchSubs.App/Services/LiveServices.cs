@@ -67,7 +67,8 @@ public sealed class LiveServices : IAppServices
     public IAutomaticSpeakerDetector? SpeakerDetector { get; } =
         SherpaSpeakerService.IsBundled
             ? new IsolatedSpeakerService() : null;
-    public IPxPlayAudioCapture? PxPlayAudio { get; } = new PxPlayAudioCapture();
+    public IPxPlayAudioCapture? PxPlayAudio { get; } = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348)
+        ? new PxPlayAudioCapture() : null;
     public IGameScreenCapture? GameScreen { get; } = new WindowsGameScreenCapture();
     public IUpdater? Updater { get; } = new Updater();
     public IFirewall? Firewall { get; } = new WindowsFirewall();

@@ -128,7 +128,12 @@ public sealed class SubtitleServer(int port = 8787, bool listenOnLan = false) : 
     /// <summary>Sunucuyu başlatır ve dinlenen portu döner (<c>port: 0</c> ise rastgele seçilen port).</summary>
     public Task<int> StartAsync()
     {
-        var listener = new TcpListener(listenOnLan ? IPAddress.Any : IPAddress.Loopback, port);
+        // A wildcard TV listener and a loopback PC listener must never share
+        // a port. AppController retries with a free port on conflict.
+        var listener = new TcpListener(listenOnLan ? IPAddress.Any : IPAddress.Loopback, port)
+        {
+            ExclusiveAddressUse = true
+        };
         listener.Start();
         this.listener = listener;
         _ = AcceptLoop(listener);

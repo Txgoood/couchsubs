@@ -98,6 +98,8 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
     private sealed record ScreenOverlay(Frame Frame, IReadOnlyList<ScreenTranslation.Item> Items, bool Detailed = false);
     private Dubber? dubber;
     private CancellationTokenSource? pcCaptureCancellation;
+    private CancellationTokenSource? pxPlayCancellation;
+    private Task pxPlayCaptureTask = Task.CompletedTask;
     private bool pulseAudioActive;
     private readonly GameProsodyMeter gameProsody = new();
     private readonly LongSessionAudioMonitor longSessionAudioMonitor = new();
@@ -1232,7 +1234,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
             if (settings.Dubbing.Enabled && DubbingInstalled) MakeDubber()?.Prepare();
             var token = new CancellationTokenSource();
             pcCaptureCancellation = token;
-            StartPxPlayAudio(generation, token.Token);
+            RefreshPxPlayAudio();
             sleep.Begin();
             IsRunning = true;
             var display = settings.PcDisplayId;
@@ -1297,40 +1299,76 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
         finally { IsStarting = false; }
     }
 
-    private void StartPxPlayAudio(int generation, CancellationToken token)
+    private void RefreshPxPlayAudio()
     {
+        if (!IsPcMode || pcCaptureCancellation is null) return;
         if (!settings.Dubbing.Enabled || !settings.Dubbing.AutoSpeakerTracking ||
-            settings.Dubbing.SpeechDetection == SpeechDetectionEngine.TextOnly ||
-            services.PxPlayAudio is not { } capture || services.NeuralSpeech is not { } speech ||
-            services.SpeakerDetector is not { } detector) return;
+            settings.Dubbing.SpeechDetection == SpeechDetectionEngine.TextOnly)
+        {
+            if (CancelPxPlayAudio())
+            {
+                services.NeuralSpeech?.Stop();
+                services.SpeakerDetector?.Stop();
+            }
+            return;
+        }
+        if (pxPlayCancellation is not null || services.PxPlayAudio is not { } capture ||
+            services.NeuralSpeech is not { } speech || services.SpeakerDetector is not { } detector)
+            return;
+
+        var generation = Volatile.Read(ref sessionGeneration);
         detector.ConfigureExternalSource(true);
         detector.ConfigureGame(settings.Dubbing.ActiveGame);
         detector.Start();
         speech.Start();
-        _ = Task.Run(async () =>
+        var cancellation = new CancellationTokenSource();
+        var token = cancellation.Token;
+        pxPlayCancellation = cancellation;
+        var previous = pxPlayCaptureTask;
+        pxPlayCaptureTask = Task.Run(async () =>
         {
-            try
+            await previous.ConfigureAwait(false);
+            while (!token.IsCancellationRequested)
             {
-                LiveDiagnostics.Record("speaker.pxplay_waiting");
-                await capture.CaptureAsync((pcm, channels, rate) =>
+                try
                 {
-                    if (token.IsCancellationRequested || !IsCurrentSession(generation) || !settings.Dubbing.Enabled ||
-                        !settings.Dubbing.AutoSpeakerTracking || settings.Dubbing.SpeechDetection == SpeechDetectionEngine.TextOnly)
-                        return;
-                    var receive = detector.CapturePacket(pcm, channels, rate);
-                    speech.Analyze(pcm, channels, rate, receive);
-                }, status => post(() =>
+                    LiveDiagnostics.Record("speaker.pxplay_waiting");
+                    await capture.CaptureAsync((pcm, channels, rate) =>
+                    {
+                        if (token.IsCancellationRequested || !IsCurrentSession(generation)) return;
+                        var receive = detector.CapturePacket(pcm, channels, rate);
+                        speech.Analyze(pcm, channels, rate, observation =>
+                        {
+                            if (!token.IsCancellationRequested && IsCurrentSession(generation)) receive(observation);
+                        });
+                    }, Report, token).ConfigureAwait(false);
+                    if (!token.IsCancellationRequested) Report("PXPlay ses yakalama kesildi. Yeniden deneniyor.");
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
+                catch (Exception error)
                 {
-                    if (IsCurrentSession(generation) && !token.IsCancellationRequested) PxPlayAudioStatus = status;
-                }), token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-            catch (Exception error)
-            {
-                Trace.TraceWarning("PXPlay audio: {0}", error);
-                post(() => { if (IsCurrentSession(generation)) PxPlayAudioStatus = "PXPlay ses yakalama durdu. " + error.Message; });
+                    Trace.TraceWarning("PXPlay audio: {0}", error);
+                    Report("PXPlay sesi yakalanamadı. Yeniden deneniyor. " + error.Message);
+                }
+                try { await Task.Delay(1500, token).ConfigureAwait(false); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
             }
         });
+
+        void Report(string? status) => post(() =>
+        {
+            if (IsCurrentSession(generation) && !token.IsCancellationRequested) PxPlayAudioStatus = status;
+        });
+    }
+
+    private bool CancelPxPlayAudio()
+    {
+        if (pxPlayCancellation is not { } cancellation) return false;
+        pxPlayCancellation = null;
+        cancellation.Cancel();
+        _ = pxPlayCaptureTask.ContinueWith(_ => cancellation.Dispose(), TaskScheduler.Default);
+        PxPlayAudioStatus = null;
+        return true;
     }
 
     private void FailStart(Exception error, string suggestion)
@@ -1355,6 +1393,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
         gameProbeCancellation?.Cancel();
         gameProbeCancellation = null;
         manualGamePinned = false;
+        CancelPxPlayAudio();
         pcCaptureCancellation?.Cancel();
         pcCaptureCancellation = null;
         worldWork.Cancel();
@@ -1929,9 +1968,9 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
         serverStarted = true;
     }
 
-    private void OnClientsChanged(int count) => post(() =>
+    private void OnClientsChanged(int _) => post(() =>
     {
-        TvClients = count;
+        TvClients = server.ConnectedClients;
         UpdateTroubleClocks();
     });
 
@@ -2584,6 +2623,9 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
     private void DubbingSettingsChanged(DubbingSettings old)
     {
         var now = settings.Dubbing;
+        if (IsPcMode && (now.Enabled != old.Enabled || now.AutoSpeakerTracking != old.AutoSpeakerTracking ||
+                         now.SpeechDetection != old.SpeechDetection))
+            RefreshPxPlayAudio();
         if (now.PcAudioDeviceId != old.PcAudioDeviceId || now.PcDuckPxPlay != old.PcDuckPxPlay)
         {
             dubber?.Stop();
@@ -2641,7 +2683,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
             dubber.SmartTiming = now.SmartTiming;
         if (now.MultiSpeakerSafety != old.MultiSpeakerSafety)
             multiSpeakerTracker.Reset();
-        if ((now.AutoSpeakerTracking != old.AutoSpeakerTracking ||
+        if (!IsPcMode && (now.AutoSpeakerTracking != old.AutoSpeakerTracking ||
              now.SpeechDetection != old.SpeechDetection) && isRunning)
             DubbingError = "Konuşma algılama ayarı değişti. Çeviriyi durdurup yeniden başlatın.";
         if (now.EmotionMode != old.EmotionMode)
