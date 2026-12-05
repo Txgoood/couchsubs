@@ -333,7 +333,16 @@
                                     <TextBox x:Name="ObsScreenAddress" IsReadOnly="True" FontFamily="Consolas" VerticalContentAlignment="Center" />
                                 </DockPanel>
                                 <TextBlock Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,12,0,0"
-                                           Text="{t:T 'If OBS runs on another computer, use the network address of this PC instead of localhost. The overlay only shows subtitles while the translation is running.'}" />
+                                           Text="OBS katmanı bu bilgisayarda çalışır. Altyazılar çeviri açıkken görünür." />
+                            </StackPanel>
+                        </c:Card>
+                        <c:Card Title="Yerel ağ izni" Margin="0,16,0,0">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource HintText}" TextWrapping="Wrap"
+                                           Text="PS5 ve TV bağlantıları için CouchSubs güvenlik duvarı iznini özel yerel ağla sınırla." />
+                                <Button Content="Özel ağ iznini güncelle" HorizontalAlignment="Left"
+                                        Margin="0,8,0,0" Click="OnUpdatePrivateFirewall" />
+                                <TextBlock x:Name="PrivateFirewallStatus" TextWrapping="Wrap" Margin="0,6,0,0" />
                             </StackPanel>
                         </c:Card>
                         <s:TvAppCard Margin="0,16,0,0" />

@@ -59,11 +59,13 @@ public partial class TvAppCard : UserControl
         PassphraseArea.Visibility = Visible(state.Kind == TvAppKind.NeedsPassphrase);
         OpenAgain.Visibility = Visible(state.Kind == TvAppKind.SignIn);
         Retry.Visibility = Visible(state.Kind == TvAppKind.Failed);
+        ConfirmSamsungInstall.Visibility = Visible(state.Kind == TvAppKind.ConfirmSamsungInstall);
         SamsungHostStep.Text = text["3. Turn Developer mode On, type this computer's address as Host PC IP: %@ and press OK."]
             .Replace("%@", controller?.ComputerAddress ?? "?");
 
         Status.Text = state.Kind switch
         {
+            TvAppKind.ConfirmSamsungInstall => "Bu paket mevcut Samsung CouchSubs uygulamasıyla aynı kimliği kullanır. Kurulum, TV’deki mevcut sürümün üzerine yazabilir.",
             TvAppKind.Working => text["Installing the TV app…"],
             TvAppKind.UpToDate => string.Format(text["The TV app is ready (version %@)."].Replace("%@", "{0}"), state.Version),
             TvAppKind.DevModeOff => brand switch
@@ -115,6 +117,11 @@ public partial class TvAppCard : UserControl
     {
         if (controller is not null && !string.IsNullOrWhiteSpace(Passphrase.Text))
             await controller.InstallTvAppAsync(Passphrase.Text);
+    }
+
+    private async void OnConfirmSamsungInstall(object sender, RoutedEventArgs e)
+    {
+        if (controller is not null) await controller.ConfirmSamsungInstallAsync();
     }
 
     private async void OnRetry(object sender, RoutedEventArgs e)

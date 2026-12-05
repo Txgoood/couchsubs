@@ -228,7 +228,7 @@ public sealed record TvInstallEvent(TvInstallEventKind Kind, Uri? Url = null);
 /// SignIn: Samsung sertifikası için tarayıcıda Samsung hesabıyla giriş bekleniyor. ApproveOnTv: Android TV ekranında
 /// hata ayıklama izni bekleniyor.
 /// </summary>
-public enum TvAppKind { Unknown, Working, UpToDate, DevModeOff, NeedsPassphrase, Failed, SignIn, ApproveOnTv }
+public enum TvAppKind { Unknown, Working, UpToDate, DevModeOff, NeedsPassphrase, Failed, SignIn, ApproveOnTv, ConfirmSamsungInstall }
 
 /// <summary>TV uygulamasının kurulum durumu.</summary>
 public sealed record TvAppState(TvAppKind Kind, string? Version = null, DevModeError? Error = null, Uri? Url = null, string? Reason = null)

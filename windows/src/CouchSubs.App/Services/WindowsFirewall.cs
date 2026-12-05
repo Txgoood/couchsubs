@@ -19,67 +19,49 @@ namespace CouchSubs.App.Services;
 internal sealed class WindowsFirewall : IFirewall
 {
     private const string RuleName = "CouchSubs";
-    // NET_FW_PROFILE2_DOMAIN, _PRIVATE, _PUBLIC
-    private static readonly int[] Profiles = [1, 2, 4];
-    // NET_FW_IP_PROTOCOL_TCP, _UDP; 256 = herhangi biri
-    private static readonly int[] Protocols = [6, 17];
+    private const int PrivateProfile = 2;
+    private const int Tcp = 6;
+    private const int Udp = 17;
     private const int AnyProtocol = 256;
     private const int Inbound = 1;
     private const int Allow = 1;
 
-    private static string? ExePath => Environment.ProcessPath;
+    private static string Rule(int protocol) => protocol == Tcp ? "CouchSubs Private TCP" : "CouchSubs Private UDP";
 
     public bool HasRule()
     {
-        if (ExePath is not { } exe) return true;
+        if (Environment.ProcessPath is not { } exe) return false;
         var type = Type.GetTypeFromProgID("HNetCfg.FwPolicy2");
-        if (type is null) return true;
+        if (type is null) return false;
         dynamic policy = Activator.CreateInstance(type)!;
-        // Her (profil, protokol) için: izin kuralı var mı, engelleme kuralı var mı. Windows'ta engelleme kuralı izni ezer;
-        // kullanıcı ilk açılıştaki soruyu kapattıysa Windows bu exe için engelleme kuralı yazmış olabilir.
-        var allowed = new bool[Profiles.Length, Protocols.Length];
-        var blocked = new bool[Profiles.Length, Protocols.Length];
+        var tcp = false;
+        var udp = false;
+        var blocked = false;
         foreach (dynamic rule in (IEnumerable)policy.Rules)
         {
-            if (!(bool)rule.Enabled || (int)rule.Direction != Inbound) continue;
-            if (!SamePath((string?)rule.ApplicationName, exe)) continue;
-            var profiles = (int)rule.Profiles;
+            if (!(bool)rule.Enabled || (int)rule.Direction != Inbound ||
+                !SamePath((string?)rule.ApplicationName, exe)) continue;
             var protocol = (int)rule.Protocol;
-            var isAllow = (int)rule.Action == Allow;
-            for (var p = 0; p < Profiles.Length; p++)
-            {
-                if ((profiles & Profiles[p]) == 0) continue;
-                for (var q = 0; q < Protocols.Length; q++)
-                {
-                    if (protocol != AnyProtocol && protocol != Protocols[q]) continue;
-                    if (isAllow) allowed[p, q] = true; else blocked[p, q] = true;
-                }
-            }
+            var profile = (int)rule.Profiles;
+            var name = (string)rule.Name;
+            var allow = (int)rule.Action == Allow;
+            // A previously generated broad rule needs replacement when the user next grants network access.
+            if (allow && name.Equals(RuleName, StringComparison.OrdinalIgnoreCase)) return false;
+            if (!allow && (profile & PrivateProfile) != 0 && protocol is Tcp or Udp or AnyProtocol)
+                blocked = true;
+            if (!allow || profile != PrivateProfile || !string.Equals((string?)rule.RemoteAddresses, "LocalSubnet", StringComparison.OrdinalIgnoreCase)) continue;
+            tcp |= protocol == Tcp && name == Rule(Tcp);
+            udp |= protocol == Udp && name == Rule(Udp);
         }
-        for (var p = 0; p < Profiles.Length; p++)
-        {
-            // Güvenlik duvarı bu profilde kapalıysa kural gerekmez.
-            if (!FirewallEnabled(policy, Profiles[p])) continue;
-            for (var q = 0; q < Protocols.Length; q++)
-                if (!allowed[p, q] || blocked[p, q]) return false;
-        }
-        return true;
+        return !FirewallEnabled(policy, PrivateProfile) || !blocked && tcp && udp;
     }
 
-    /// <summary>
-    /// Tek UAC sorusuyla: bu exe'nin gelen bağlantı kurallarının hepsi (Windows'un yazdığı engelleme kuralları da) silinir,
-    /// yerine her profilde, her protokolde izin veren tek kural eklenir.
-    /// </summary>
     public async Task<bool> AddRuleAsync()
     {
-        if (ExePath is not { } exe) return false;
-        var program = $"program=\"{exe}\"";
-        var command = $"netsh advfirewall firewall delete rule name=all dir=in {program} >nul"
-                      + $" & netsh advfirewall firewall add rule name=\"{RuleName}\" dir=in action=allow {program} enable=yes profile=any protocol=any";
+        if (Environment.ProcessPath is not { } exe) return false;
         try
         {
-            // /s: cmd yalnız baştaki ve sondaki tırnağı atar; yoldaki tırnaklar korunur.
-            using var process = Process.Start(new ProcessStartInfo("cmd.exe", $"/s /c \"{command}\"")
+            using var process = Process.Start(new ProcessStartInfo(exe, "--configure-private-firewall")
             {
                 UseShellExecute = true,
                 Verb = "runas",
@@ -87,14 +69,41 @@ internal sealed class WindowsFirewall : IFirewall
             });
             if (process is null) return false;
             await process.WaitForExitAsync();
+            return process.ExitCode == 0 && await Task.Run(HasRule);
         }
-        catch (Win32Exception)
+        catch (Win32Exception) { return false; }
+    }
+
+    /// <summary>Elevated entry point. Changes only the rules managed by this exact executable.</summary>
+    internal static int ConfigurePrivateRules()
+    {
+        if (Environment.ProcessPath is not { } exe) return 1;
+        foreach (var protocol in new[] { Tcp, Udp })
         {
-            // Kullanıcı Windows'un izin sorusunda Hayır dedi.
-            return false;
+            var name = Rule(protocol);
+            var common = new[] { $"name={name}", "dir=in", $"program={exe}" };
+            string[] settings = ["action=allow", "enable=yes", "profile=private",
+                $"protocol={(protocol == Tcp ? "TCP" : "UDP")}", "remoteip=localsubnet"];
+            if (!RunNetsh(["set", "rule", .. common, "new", .. settings]) &&
+                !RunNetsh(["add", "rule", .. common, .. settings])) return 1;
         }
-        try { return await Task.Run(HasRule); }
-        catch (Exception) { return true; }
+        // Missing legacy rule is harmless. The normal process verifies the final policy.
+        RunNetsh("delete", "rule", $"name={RuleName}", "dir=in", $"program={exe}", "protocol=any");
+        return 0;
+    }
+
+    private static bool RunNetsh(params string[] args)
+    {
+        var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "netsh.exe"))
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        foreach (var arg in new[] { "advfirewall", "firewall" }.Concat(args)) info.ArgumentList.Add(arg);
+        using var process = Process.Start(info);
+        if (process is null) return false;
+        process.WaitForExit();
+        return process.ExitCode == 0;
     }
 
     private static bool FirewallEnabled(dynamic policy, int profile)

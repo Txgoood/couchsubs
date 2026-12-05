@@ -40,6 +40,8 @@
                     <Button Grid.Column="1" Margin="8,0,0,0" Style="{StaticResource PrimaryButton}" Content="{t:T 'Install on the TV'}" Click="OnInstall" />
                 </Grid>
             </StackPanel>
+            <Button x:Name="ConfirmSamsungInstall" Content="Samsung TV uygulamasını kur veya güncelle"
+                    Visibility="Collapsed" HorizontalAlignment="Left" Margin="0,8,0,0" Click="OnConfirmSamsungInstall" />
             <Button x:Name="OpenAgain" Visibility="Collapsed" HorizontalAlignment="Left" Margin="0,8,0,0" Content="{t:T 'Open the page again'}" Click="OnOpenAgain" />
             <TextBlock x:Name="Problem" Style="{StaticResource ErrorText}" Margin="0,8,0,0" />
             <Button x:Name="Retry" Visibility="Collapsed" HorizontalAlignment="Left" Margin="0,8,0,0" Content="{t:T 'Try again'}" Click="OnRetry" />

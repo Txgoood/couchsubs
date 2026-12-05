@@ -363,6 +363,18 @@ public partial class SettingsWindow : Window
         Update(s => s.WithExtraRegion(slot, on ? region : null));
     }
 
+    private async void OnUpdatePrivateFirewall(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button) return;
+        button.IsEnabled = false;
+        PrivateFirewallStatus.Text = "Windows onayı bekleniyor.";
+        var updated = await controller.AllowThroughFirewallAsync();
+        PrivateFirewallStatus.Text = updated
+            ? "Özel yerel ağ izni doğrulandı."
+            : "Özel ağ izni doğrulanamadı. Windows güvenlik duvarı ayarlarını kontrol et.";
+        button.IsEnabled = true;
+    }
+
     private void OnTest(object sender, RoutedEventArgs e) => controller.SendTestSubtitle();
 
     private void OnAbout(object sender, RoutedEventArgs e) => AboutWindow.Open(this);

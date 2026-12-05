@@ -25,6 +25,11 @@ public static class Program
     public static void Main()
     {
         var args = Environment.GetCommandLineArgs()[1..];
+        if (args is ["--configure-private-firewall"])
+        {
+            Environment.ExitCode = Services.WindowsFirewall.ConfigurePrivateRules();
+            return;
+        }
         if (args is ["--speaker-worker"])
         {
             SuppressWorkerCrashDialogs();

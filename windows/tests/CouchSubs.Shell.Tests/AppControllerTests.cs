@@ -984,6 +984,12 @@ public class TvAppInstallTests
         var opened = new List<Uri>();
         controller.OpenInBrowser = opened.Add;
         await controller.PairAsync(Samsung);
+        Assert.Equal(TvAppKind.ConfirmSamsungInstall, controller.TvApp.Kind);
+        Assert.Empty(services.BrandInstalls);
+        await controller.RefreshTvAppAsync();
+        Assert.Empty(services.BrandInstalls);
+
+        await controller.ConfirmSamsungInstallAsync();
         Assert.Equal([page], opened);
         Assert.Equal(new TvAppState(TvAppKind.UpToDate, "0.7.0"), controller.TvApp);
         Assert.Equal("0.7.0", store.Load<string>(StoreKeys.TvAppVersion));
@@ -998,6 +1004,7 @@ public class TvAppInstallTests
         services.Bundled[TvBrand.Samsung] = SamsungApp;
         var controller = Make(services);
         await controller.PairAsync(Samsung);
+        await controller.ConfirmSamsungInstallAsync();
         Assert.Equal(new TvAppState(TvAppKind.Failed, Error: DevModeError.SignInFailed), controller.TvApp);
     }
 

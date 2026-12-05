@@ -40,6 +40,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
     private bool tvAppMissing;
     /// <summary>TV uygulaması denetimi sürüyor (bekleme ekranı ve çeviri başlangıcı aynı anda çağırabilir).</summary>
     private bool refreshingTvApp;
+    private string? confirmedSamsungInstallHost;
     private int? devModeHoursLeft;
     private UserSettings settings;
     private bool isRunning;
@@ -65,6 +66,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
     private Task? modelDownload;
 
     private SubtitleServer server = new(DefaultServerPort);
+    private bool serverUsesLan;
     private bool serverStarted;
     private IStreamSession? session;
     private IKeeper? keeper;
@@ -221,6 +223,11 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
             if (!Set(ref settings, value)) return;
             if ((isRunning || isStarting) && (old.Source != value.Source || old.PcDisplayId != value.PcDisplayId)) Stop();
             settingsStore.Save(value);
+            if (old.Source != value.Source)
+            {
+                StopDubber();
+                ResetSubtitleServer(!IsPcMode);
+            }
             Changed(nameof(IsPcMode), nameof(PcDisplays), nameof(KnownGames));
             if (old.Source != value.Source && value.Source == GameSource.Ps5 && !HasPairedPs5)
                 Step = OnboardingStep.Welcome;
@@ -338,9 +345,17 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
     public async Task PairAsync(LgTv target)
     {
         await StartServerAsync();
-        var pairing = await services.PairTvAsync(target, store.Load<string>(StoreKeys.TvKey), ServerAddress(target));
+        server.SetAllowedTv(TvAddress(target));
+        TvPairing pairing;
+        try { pairing = await services.PairTvAsync(target, store.Load<string>(StoreKeys.TvKey), ServerAddress(target)); }
+        catch
+        {
+            server.SetAllowedTv(TvAddress(tv));
+            throw;
+        }
         if (tv?.Brand != target.Brand || (target.Brand != TvBrand.AndroidTv && tv?.Host != target.Host))
             store.Remove(StoreKeys.TvAppVersion);
+        if (tv?.Brand != target.Brand || tv?.Host != target.Host) confirmedSamsungInstallHost = null;
         tv = target;
         store.Save(StoreKeys.Tv, target);
         store.Save(StoreKeys.TvKey, pairing.Key);
@@ -435,6 +450,13 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
                 ? error.Detail.Trim() : null);
 
     /// <summary>Samsung: geliştirici modu açıksa uygulamayı imzalayıp kurar. Sertifika yoksa Samsung girişi istenir.</summary>
+    public async Task ConfirmSamsungInstallAsync()
+    {
+        if (tv is not { Brand: TvBrand.Samsung } target || TvApp.Kind != TvAppKind.ConfirmSamsungInstall) return;
+        confirmedSamsungInstallHost = target.Host;
+        await RefreshTvAppAsync();
+    }
+
     private async Task RefreshSamsungAppAsync(LgTv target)
     {
         if (services.BundledApp(TvBrand.Samsung) is not { } bundled) return;
@@ -448,10 +470,16 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
             TvApp = new TvAppState(TvAppKind.DevModeOff);
             return;
         }
+        if (!string.Equals(confirmedSamsungInstallHost, target.Host, StringComparison.Ordinal))
+        {
+            TvApp = new TvAppState(TvAppKind.ConfirmSamsungInstall);
+            return;
+        }
         TvApp = new TvAppState(TvAppKind.Working);
         try
         {
             await services.InstallSamsungAppAsync(target.Host, bundled, e => post(() => InstallEvent(e)));
+            confirmedSamsungInstallHost = null;
             store.Save(StoreKeys.TvAppVersion, bundled.Version);
             TvApp = new TvAppState(TvAppKind.UpToDate, bundled.Version);
             await OpenTvAppAfterInstallAsync(target);
@@ -485,6 +513,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
         TvApp = new TvAppState(TvAppKind.Working);
         try
         {
+            server.SetAllowedTv(IPAddress.TryParse(host, out var address) ? address : null);
             var version = await services.InstallAndroidAppAsync(host, bundled, e => post(() => InstallEvent(e)));
             // TV'nin adresi bundan sonra sürüm denetimi için kullanılır.
             var located = target with { Host = host };
@@ -496,6 +525,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
         }
         catch (DevModeException error)
         {
+            server.SetAllowedTv(TvAddress(tv));
             TvApp = FailedState(error);
         }
     }
@@ -596,6 +626,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
     public void TvMoved(LgTv moved)
     {
         tv = moved;
+        server.SetAllowedTv(serverUsesLan ? TvAddress(moved) : null);
         store.Save(StoreKeys.Tv, moved);
         Changed(nameof(Tv));
     }
@@ -1055,6 +1086,8 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
         accountId = null;
         console = null;
         tv = null;
+        confirmedSamsungInstallHost = null;
+        server.SetAllowedTv(null);
         tvAppMissing = false;
         TvApp = TvAppState.Unknown;
         Step = OnboardingStep.Welcome;
@@ -1851,8 +1884,24 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
         ScheduleWorldText(latest, previous);
     }
 
+    private void ResetSubtitleServer(bool useLan, int port = DefaultServerPort)
+    {
+        server.ClientsChanged -= OnClientsChanged;
+        server.Dispose();
+        server = new SubtitleServer(port, useLan);
+        server.SetAllowedTv(useLan ? TvAddress(tv) : null);
+        server.ClientsChanged += OnClientsChanged;
+        serverUsesLan = useLan;
+        serverStarted = false;
+        TvClients = 0;
+    }
+
+    private static IPAddress? TvAddress(LgTv? target) =>
+        IPAddress.TryParse(target?.Host, out var address) ? address : null;
+
     private async Task StartServerAsync()
     {
+        if (serverUsesLan == IsPcMode) ResetSubtitleServer(!IsPcMode);
         if (serverStarted) return;
         try
         {
@@ -1861,9 +1910,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
         catch (SocketException)
         {
             // 8787 başka bir uygulamada; TV'ye adres her seferinde bildirildiği için herhangi bir boş port olur.
-            server.ClientsChanged -= OnClientsChanged;
-            server = new SubtitleServer(0);
-            server.ClientsChanged += OnClientsChanged;
+            ResetSubtitleServer(serverUsesLan, port: 0);
             ServerPort = await server.StartAsync();
         }
         serverStarted = true;

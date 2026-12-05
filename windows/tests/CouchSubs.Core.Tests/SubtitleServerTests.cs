@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Text;
 using CouchSubs.Core;
 
 namespace CouchSubs.Core.Tests;
@@ -28,6 +31,59 @@ public class SubtitleServerTests
             if (line == until) break;
         }
         return lines;
+    }
+
+    private static IPAddress? LocalLanAddress() => NetworkInterface.GetAllNetworkInterfaces()
+        .Where(adapter => adapter.OperationalStatus == OperationalStatus.Up)
+        .SelectMany(adapter => adapter.GetIPProperties().UnicastAddresses).Select(item => item.Address)
+        .FirstOrDefault(address => address.AddressFamily == AddressFamily.InterNetwork &&
+            !IPAddress.IsLoopback(address));
+
+    [Fact]
+    public async Task PcServerAcceptsLocalRequestsAndDoesNotListenOnTheLanAddress()
+    {
+        using var server = new SubtitleServer(0);
+        var port = await server.StartAsync();
+        Assert.Contains("couchsubs", await Http.GetStringAsync($"http://127.0.0.1:{port}/hello"));
+        if (LocalLanAddress() is not { } lan) return;
+        using var client = new TcpClient();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+        await Assert.ThrowsAsync<SocketException>(() => client.ConnectAsync(lan, port, deadline.Token).AsTask());
+    }
+
+    [Fact]
+    public async Task TvServerRestrictsSubtitlesAndAudioToTheConfiguredPeer()
+    {
+        if (LocalLanAddress() is not { } lan) return;
+        using var server = new SubtitleServer(0, listenOnLan: true);
+        var port = await server.StartAsync();
+        using var client = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(4) };
+        var address = $"http://{lan}:{port}";
+
+        using var deniedEvents = await client.GetAsync(address + "/events", HttpCompletionOption.ResponseHeadersRead);
+        Assert.Equal(HttpStatusCode.Forbidden, deniedEvents.StatusCode);
+        using var deniedAudio = await client.GetAsync(address + "/speech/test.wav");
+        Assert.Equal(HttpStatusCode.Forbidden, deniedAudio.StatusCode);
+        Assert.Contains("couchsubs", await client.GetStringAsync(address + "/hello"));
+
+        server.SetAllowedTv(lan);
+        using var events = await client.GetAsync(address + "/events", HttpCompletionOption.ResponseHeadersRead);
+        Assert.Equal(HttpStatusCode.OK, events.StatusCode);
+        server.SetAllowedTv(null);
+        Assert.Equal(0, server.ConnectedClients);
+    }
+
+    [Fact]
+    public async Task AnIncompleteRequestHeadIsClosedAfterTheReadDeadline()
+    {
+        using var server = new SubtitleServer(0);
+        var port = await server.StartAsync();
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, port);
+        var stream = client.GetStream();
+        await stream.WriteAsync(Encoding.ASCII.GetBytes("GET /events HTTP/1.1\r\n"));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        Assert.Equal(0, await stream.ReadAsync(new byte[32], deadline.Token));
     }
 
     [Fact]

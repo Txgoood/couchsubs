@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using CouchSubs.Core;
 using CouchSubs.Core.Dubbing;
 using CouchSubs.Shell;
@@ -38,13 +41,13 @@ internal sealed class PocketDubbingModel : IDubbingModel
     public byte[] VoiceFile(DubbingVoice voice) => File.ReadAllBytes(store.PathOf($"voices/{voice.FileName()}.wav"));
 
     // SentencePiece'in Windows derlemesi Unicode kullanıcı dizinlerindeki dosyayı
-    // Win32 dar-karakterli API ile açamayabilir. Kaynak modeli silmeden ASCII
-    // yollu bir çalışma kopyası hazırla (yalnız ilk kullanımda).
+    // Win32 dar-karakterli API ile açamayabilir. Windows'un kısa yolunu
+    // kullanarak modeli kullanıcının kendi klasöründen aç.
     public ISpeechSynthesizer CreateSynthesizer() => new Synthesizer(() =>
     {
         var directory = store.InstallDirectory;
         if (!DubbingModel.IsAsciiPath(directory))
-            directory = PrepareAsciiRuntimeDirectory();
+            directory = ResolveAsciiModelDirectory(directory);
 
         var config = Path.Combine(directory, "couchsubs.yaml");
         var local = DubbingModel.LocalConfig(File.ReadAllText(Path.Combine(directory, "config.yaml")), directory);
@@ -56,37 +59,25 @@ internal sealed class PocketDubbingModel : IDubbingModel
                 Environment.GetEnvironmentVariable(DubbingComputeBudget.CpuThreadsSetting)));
     });
 
-    private string PrepareAsciiRuntimeDirectory()
+    private static string ResolveAsciiModelDirectory(string directory)
     {
-        // PUBLIC Windows'ta genellikle C:\\Users\\Public'tir ve Türkçe kullanıcı
-        // adını içermez. Modeller herkese açık lisanslıdır; kişisel veri kopyalanmaz.
-        var publicRoot = Environment.GetEnvironmentVariable("PUBLIC");
-        if (string.IsNullOrWhiteSpace(publicRoot) || !DubbingModel.IsAsciiPath(publicRoot))
-            throw new InvalidOperationException("Pocket TTS için ASCII yol bulunamadı (PUBLIC).");
+        var path = new StringBuilder(32768);
+        var length = GetShortPathName(directory, path, (uint)path.Capacity);
+        if (length == 0 || length >= path.Capacity || !DubbingModel.IsAsciiPath(path.ToString()))
+            throw new InvalidOperationException("Pocket TTS model klasörünün ASCII kısa yolu bulunamadı.");
 
-        var directory = Path.Combine(publicRoot, "CouchSubs", "tts-runtime", DubbingModel.Revision);
-        Directory.CreateDirectory(directory);
         foreach (var file in DubbingModel.Files)
         {
-            var destination = Path.Combine(directory, file.Name.Replace('/', Path.DirectorySeparatorChar));
-            var info = new FileInfo(destination);
-            if (info.Exists && info.Length == file.Bytes) continue;
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            var temp = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            try
-            {
-                File.Copy(store.PathOf(file.Name), temp, overwrite: false);
-                if (new FileInfo(temp).Length != file.Bytes)
-                    throw new InvalidDataException("Pocket TTS modeli eksik kopyalandı: " + file.Name);
-                File.Move(temp, destination, overwrite: true);
-            }
-            finally
-            {
-                if (File.Exists(temp)) File.Delete(temp);
-            }
+            using var input = File.OpenRead(Path.Combine(directory, file.Name));
+            if (input.Length != file.Bytes ||
+                !Convert.ToHexString(SHA256.HashData(input)).Equals(file.Sha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Pocket TTS model dosyası doğrulanamadı: " + file.Name);
         }
-        return directory;
+        return path.ToString();
     }
+
+    [DllImport("kernel32.dll", EntryPoint = "GetShortPathNameW", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern uint GetShortPathName(string longPath, StringBuilder shortPath, uint capacity);
 
     private string WriteConfig()
     {

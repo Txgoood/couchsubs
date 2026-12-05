@@ -4,10 +4,10 @@
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>0.3.42</Version>
-    <AssemblyVersion>0.3.42.192</AssemblyVersion>
-    <FileVersion>0.3.42.192</FileVersion>
-    <InformationalVersion>0.3.42-bounded-dubbing-and-wasapi.192</InformationalVersion>
+    <Version>0.3.43</Version>
+    <AssemblyVersion>0.3.43.193</AssemblyVersion>
+    <FileVersion>0.3.43.193</FileVersion>
+    <InformationalVersion>0.3.43-private-network-and-tv-install.193</InformationalVersion>
     <Company>Enmera</Company>
     <Product>CouchSubs</Product>
     <Copyright>AGPL-3.0. Uses chiaki-ng (AGPL-3.0).</Copyright>

@@ -58,11 +58,12 @@ public interface ISubtitleSender
 /// TV uygulamasının bağlandığı yerel Server-Sent Events sunucusu.
 /// <c>GET /events</c> akışında <c>subtitle</c>, <c>clear</c> ve <c>style</c> olaylarını yayınlar.
 /// </summary>
-public sealed class SubtitleServer(int port = 8787) : ISubtitleSender, IDisposable
+public sealed class SubtitleServer(int port = 8787, bool listenOnLan = false) : ISubtitleSender, IDisposable
 {
     private sealed class Client(TcpClient tcp, bool viewer = false)
     {
         public TcpClient Tcp { get; } = tcp;
+        public IPAddress? Address { get; } = (tcp.Client.RemoteEndPoint as IPEndPoint)?.Address;
         /// <summary>OBS katmanı gibi TV olmayan izleyici: olayları alır ama "TV bağlı" sayısına katılmaz.</summary>
         public bool Viewer { get; } = viewer;
         public Stream Stream { get; } = tcp.GetStream();
@@ -79,6 +80,22 @@ public sealed class SubtitleServer(int port = 8787) : ISubtitleSender, IDisposab
     private readonly object gate = new();
     private readonly List<Client> clients = [];
     private TcpListener? listener;
+    private IPAddress? allowedTv;
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(5);
+
+    public void SetAllowedTv(IPAddress? address)
+    {
+        List<Client> revoked;
+        lock (gate)
+        {
+            allowedTv = address;
+            revoked = clients.Where(client => !CanRead(client.Address)).ToList();
+        }
+        foreach (var client in revoked) Remove(client);
+    }
+
+    private bool CanRead(IPAddress? address) =>
+        address is not null && (IPAddress.IsLoopback(address) || address.Equals(allowedTv));
     private Timer? pingTimer;
     private SubtitleStyle? lastStyle;
     /// <summary>GET ile verilen dosyalar: dublaj sesleri ve seslendirme modelinin ses örnekleri.</summary>
@@ -111,7 +128,7 @@ public sealed class SubtitleServer(int port = 8787) : ISubtitleSender, IDisposab
     /// <summary>Sunucuyu başlatır ve dinlenen portu döner (<c>port: 0</c> ise rastgele seçilen port).</summary>
     public Task<int> StartAsync()
     {
-        var listener = new TcpListener(IPAddress.Any, port);
+        var listener = new TcpListener(listenOnLan ? IPAddress.Any : IPAddress.Loopback, port);
         listener.Start();
         this.listener = listener;
         _ = AcceptLoop(listener);
@@ -257,17 +274,23 @@ public sealed class SubtitleServer(int port = 8787) : ISubtitleSender, IDisposab
         {
             EnableKeepAlive(tcp.Client);
             var stream = tcp.GetStream();
-            var requestLine = await ReadRequestLine(stream);
+            using var deadline = new CancellationTokenSource(RequestTimeout);
+            var requestLine = await ReadRequestLine(stream, deadline.Token);
             var parts = requestLine?.Split(' ') ?? [];
             var method = parts.Length > 0 ? parts[0] : "";
             var target = parts.Length > 1 ? parts[1] : "";
             var path = target.Split('?')[0];
 
-            if (method == "OPTIONS") await RespondAndClose(tcp, "204 No Content");
+            var address = (tcp.Client.RemoteEndPoint as IPEndPoint)?.Address;
+            bool allowed;
+            lock (gate) allowed = CanRead(address);
+            if (method == "GET" && path == "/hello")
+                await RespondAndClose(tcp, "200 OK", "{\"app\":\"couchsubs\"}");
+            else if (!allowed)
+                await RespondAndClose(tcp, "403 Forbidden");
+            else if (method == "OPTIONS") await RespondAndClose(tcp, "204 No Content");
             else if (method == "GET" && path == "/events") await OpenStream(tcp, target.Contains("viewer=obs", StringComparison.Ordinal));
             else if (method == "GET" && path == "/obs") await RespondAndClose(tcp, ObsOverlay, "text/html; charset=utf-8");
-            // TV uygulaması ağdaki bilgisayarı bu yanıtla tanır.
-            else if (method == "GET" && path == "/hello") await RespondAndClose(tcp, "200 OK", "{\"app\":\"couchsubs\"}");
             else if (method == "GET" && FindFile(path) is { } file) await RespondAndClose(tcp, file.Data, file.Type);
             else await RespondAndClose(tcp, "404 Not Found");
         }
@@ -278,13 +301,13 @@ public sealed class SubtitleServer(int port = 8787) : ISubtitleSender, IDisposab
     }
 
     /// <summary>Başlıkların sonuna (boş satır) kadar okur, ilk satırı döner. 64 KB'yi aşan istek kapatılır.</summary>
-    private static async Task<string?> ReadRequestLine(Stream stream)
+    private static async Task<string?> ReadRequestLine(Stream stream, CancellationToken token)
     {
         var buffer = new byte[8192];
         using var head = new MemoryStream();
         while (head.Length < 65536)
         {
-            var count = await stream.ReadAsync(buffer);
+            var count = await stream.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, 65536 - head.Length)), token);
             if (count == 0) return null;
             head.Write(buffer, 0, count);
             var text = Encoding.ASCII.GetString(head.GetBuffer(), 0, (int)head.Length);
@@ -304,15 +327,17 @@ public sealed class SubtitleServer(int port = 8787) : ISubtitleSender, IDisposab
         var head = $"HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: {type}\r\nCache-Control: no-cache\r\n" +
                    $"Content-Length: {data.Length}\r\nConnection: close\r\n\r\n";
         var stream = tcp.GetStream();
-        await stream.WriteAsync(Encoding.ASCII.GetBytes(head));
-        await stream.WriteAsync(data);
+        using var deadline = new CancellationTokenSource(RequestTimeout);
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(head), deadline.Token);
+        await stream.WriteAsync(data, deadline.Token);
         tcp.Dispose();
     }
 
     private static async Task RespondAndClose(TcpClient tcp, string status, string body = "")
     {
         var head = $"HTTP/1.1 {status}\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n{body}";
-        await tcp.GetStream().WriteAsync(Encoding.ASCII.GetBytes(head));
+        using var deadline = new CancellationTokenSource(RequestTimeout);
+        await tcp.GetStream().WriteAsync(Encoding.ASCII.GetBytes(head), deadline.Token);
         tcp.Dispose();
     }
 
@@ -329,13 +354,22 @@ public sealed class SubtitleServer(int port = 8787) : ISubtitleSender, IDisposab
         int count;
         lock (gate)
         {
+            if (!CanRead(client.Address) || listener is null)
+            {
+                tcp.Dispose();
+                return;
+            }
             if (lastStyle is { } style) head.Append(StyleFrame(style));
             clients.Add(client);
             count = TvCount();
         }
-        await Write(client, head.ToString());
-        ClientsChanged?.Invoke(count);
-        await WatchForClose(client);
+        try
+        {
+            await Write(client, head.ToString());
+            ClientsChanged?.Invoke(count);
+            await WatchForClose(client);
+        }
+        finally { Remove(client); }
     }
 
     /// <summary>İstemci bağlantıyı kapattığında listeden çıkarır.</summary>
@@ -373,11 +407,12 @@ public sealed class SubtitleServer(int port = 8787) : ISubtitleSender, IDisposab
 
     private static async Task Write(Client client, string text)
     {
-        await client.WriteLock.WaitAsync();
+        using var deadline = new CancellationTokenSource(RequestTimeout);
+        await client.WriteLock.WaitAsync(deadline.Token);
         try
         {
-            await client.Stream.WriteAsync(Encoding.UTF8.GetBytes(text));
-            await client.Stream.FlushAsync();
+            await client.Stream.WriteAsync(Encoding.UTF8.GetBytes(text), deadline.Token);
+            await client.Stream.FlushAsync(deadline.Token);
         }
         finally
         {
