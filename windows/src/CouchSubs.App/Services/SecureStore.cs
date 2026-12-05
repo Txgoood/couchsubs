@@ -77,5 +77,7 @@ public sealed class SecureStore(string path)
 public static class AppPaths
 {
     public static string Data { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CouchSubs");
+    public static string SpeakerMemory { get; } = Path.Combine(Data, "speaker-memory");
+    public static string GtaSpeakerReferences { get; } = Path.Combine(SpeakerMemory, "gta-vi-references.json");
     public static string Models { get; } = Path.Combine(Data, "models");
 }

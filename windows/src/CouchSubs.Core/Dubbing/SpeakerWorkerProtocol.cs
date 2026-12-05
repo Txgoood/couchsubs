@@ -41,14 +41,28 @@ public static class SpeakerWorkerProtocol
             // A loaded model is not sufficient evidence that inference is safe.
             var isReady = ready.GetBoolean();
             var loaded = model.GetBoolean();
-            status = new SpeakerWorkerStatus(isReady && loaded, loaded);
+            string? profileIssue = null;
+            if (root.TryGetProperty("profileIssues", out var issues) && issues.ValueKind == JsonValueKind.Array)
+                foreach (var issue in issues.EnumerateArray())
+                    if (issue.ValueKind == JsonValueKind.String)
+                    {
+                        var value = issue.GetString();
+                        if (value == "profile_access_failed" ||
+                            value == "recovered_previous" && profileIssue != "profile_access_failed" ||
+                            value == "quarantined_invalid" && profileIssue is null)
+                            profileIssue = value;
+                    }
+            status = new SpeakerWorkerStatus(isReady && loaded, loaded) { ProfileIssue = profileIssue };
             return true;
         }
         catch (JsonException) { return false; }
     }
 }
 
-public readonly record struct SpeakerWorkerStatus(bool Ready, bool ModelLoaded);
+public readonly record struct SpeakerWorkerStatus(bool Ready, bool ModelLoaded)
+{
+    public string? ProfileIssue { get; init; }
+}
 
 /// <summary>
 /// An unhealthy child worker must never stop subtitles, dubbing, or game sound.

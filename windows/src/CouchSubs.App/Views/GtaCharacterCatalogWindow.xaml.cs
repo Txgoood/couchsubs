@@ -58,7 +58,7 @@ public partial class GtaCharacterCatalogWindow : Window
     {
         if (busy || character is null) return;
         ProfileStatus.Text = "Ses profili bulunamadı.";
-        var path = GtaReferenceSpeakerBank.DefaultPath;
+        var path = AppPaths.GtaSpeakerReferences;
         try
         {
             if (!File.Exists(path) || new FileInfo(path).Length > GtaReferenceSpeakerBank.MaxFileBytes) return;
@@ -144,11 +144,11 @@ public partial class GtaCharacterCatalogWindow : Window
 
     private void OnBackupReferences(object sender, RoutedEventArgs e)
     {
-        if (busy || !File.Exists(GtaReferenceSpeakerBank.DefaultPath)) return;
+        if (busy || !File.Exists(AppPaths.GtaSpeakerReferences)) return;
         var picker = new SaveFileDialog { Filter = ProfileFiles, FileName = "gta-vi-ses-profilleri.json" };
         if (picker.ShowDialog(this) == true)
         {
-            try { File.Copy(GtaReferenceSpeakerBank.DefaultPath, picker.FileName, overwrite: true); }
+            try { File.Copy(AppPaths.GtaSpeakerReferences, picker.FileName, overwrite: true); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             { ProfileStatus.Text = error.Message; }
         }
@@ -167,14 +167,14 @@ public partial class GtaCharacterCatalogWindow : Window
     private async void OnUndoReferences(object sender, RoutedEventArgs e)
     {
         if (busy || Characters.SelectedItem is not GtaCharacter character) return;
-        if (File.Exists(GtaReferenceSpeakerBank.DefaultPath + ".refined"))
+        if (File.Exists(AppPaths.GtaSpeakerReferences + ".refined"))
         {
             if (MessageBox.Show(this, "Oyun sırasında öğrenilen düzeltmeler silinsin ve onaylı profiller geri gelsin?",
                 Title, MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
             try
             {
-                File.SetLastWriteTimeUtc(GtaReferenceSpeakerBank.DefaultPath, DateTime.UtcNow);
-                File.Delete(GtaReferenceSpeakerBank.DefaultPath + ".refined");
+                File.SetLastWriteTimeUtc(AppPaths.GtaSpeakerReferences, DateTime.UtcNow);
+                File.Delete(AppPaths.GtaSpeakerReferences + ".refined");
                 ProfileStatus.Text = "Onaylı profiller korunuyor. Tanımada kullanmak için CouchSubs’u yeniden aç.";
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -206,7 +206,7 @@ public partial class GtaCharacterCatalogWindow : Window
                 UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardOutput = true, RedirectStandardError = true
             };
-            foreach (var argument in new[] { "--gta-speaker-reference", action, GtaReferenceSpeakerBank.DefaultPath, character.Name }.Concat(paths))
+            foreach (var argument in new[] { "--gta-speaker-reference", action, AppPaths.GtaSpeakerReferences, character.Name }.Concat(paths))
                 start.ArgumentList.Add(argument);
             using var process = Process.Start(start) ?? throw new InvalidOperationException("Ses işçisi başlatılamadı.");
             var output = process.StandardOutput.ReadToEndAsync();

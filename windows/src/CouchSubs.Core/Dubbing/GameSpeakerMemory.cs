@@ -30,21 +30,22 @@ public sealed class GameSpeakerMemory(string directory)
         return Path.Combine(directory, hash + ".json");
     }
 
-    public bool Load(string? game, HybridSpeakerRegistry registry)
+    public bool Load(string? game, HybridSpeakerRegistry registry, Action<string>? report = null)
     {
-        try
+        return SpeakerProfileRecovery.Load(FileFor(game), path =>
         {
-            var path = FileFor(game);
-            if (!File.Exists(path) || new FileInfo(path).Length > 4_000_000) return false;
+            if (new FileInfo(path).Length > 4_000_000)
+                throw new InvalidDataException("Speaker memory is too large.");
             var value = JsonSerializer.Deserialize<Envelope>(File.ReadAllText(path));
-            return value is { Format: 1 } &&
-                   string.Equals(value.Game, NormalizeGame(game), StringComparison.OrdinalIgnoreCase) &&
-                   registry.Restore(value.Memory);
-        }
-        catch (Exception) { return false; }
+            if (value is not { Format: 1, Memory: not null } ||
+                !string.Equals(value.Game, NormalizeGame(game), StringComparison.OrdinalIgnoreCase) ||
+                !registry.Restore(value.Memory))
+                throw new InvalidDataException("Invalid speaker memory.");
+            return value;
+        }, status => report?.Invoke(status)) is not null;
     }
 
-    public bool Save(string? game, HybridSpeakerRegistry registry)
+    public bool Save(string? game, HybridSpeakerRegistry registry, bool preservePrevious = true)
     {
         string? temp = null;
         try
@@ -56,7 +57,7 @@ public sealed class GameSpeakerMemory(string directory)
             temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             File.WriteAllText(temp, JsonSerializer.Serialize(
                 new Envelope(1, NormalizeGame(game), snapshot)));
-            File.Move(temp, path, true);
+            SpeakerProfileRecovery.Commit(temp, path, preservePrevious);
             return true;
         }
         catch (Exception) { return false; }
@@ -72,7 +73,12 @@ public sealed class GameSpeakerMemory(string directory)
 
     public void Delete(string? game)
     {
-        try { File.Delete(FileFor(game)); }
+        try
+        {
+            var path = FileFor(game);
+            File.Delete(path + ".previous");
+            File.Delete(path);
+        }
         catch (Exception) { }
     }
 }

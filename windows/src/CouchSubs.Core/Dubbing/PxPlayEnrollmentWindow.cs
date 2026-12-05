@@ -6,6 +6,8 @@ public static class PxPlayEnrollmentWindow
 {
     public const int MinimumSamples = 19200;
 
+    public static bool CanMatchShortLine(int samples) => samples >= MinimumSamples;
+
     public static bool CanEnroll(int count, bool complete, string? label) =>
         label is not null && (complete || count >= MinimumSamples);
 

@@ -66,6 +66,8 @@ public sealed class PxPlayProfileLearningTests
     [Fact]
     public void ShortEnrollmentRequiresContiguousNamedSpeechAndNeverIncludesOldSamples()
     {
+        Assert.False(PxPlayEnrollmentWindow.CanMatchShortLine(19199));
+        Assert.True(PxPlayEnrollmentWindow.CanMatchShortLine(19200));
         Assert.False(PxPlayEnrollmentWindow.CanEnroll(19199, complete: false, "JASON"));
         Assert.False(PxPlayEnrollmentWindow.CanEnroll(32000, complete: true, null));
         Assert.True(PxPlayEnrollmentWindow.CanEnroll(19200, complete: false, "JASON"));

@@ -11,6 +11,11 @@
                 <TextBlock Text="{t:T 'A PS5 on the same network as this computer'}" Margin="0,0,0,8" />
                 <TextBlock Text="{t:T 'An LG TV with the CouchSubs TV app'}" Margin="0,0,0,8" />
                 <TextBlock Text="{t:T 'A free second PlayStation Network account'}" />
+                <ComboBox x:Name="GameChoice" AutomationProperties.Name="Oyun profili" Margin="0,12,0,0"
+                          SelectionChanged="OnGameChoice">
+                    <ComboBoxItem Tag="Genel" Content="Genel oyun profili" />
+                    <ComboBoxItem Tag="GTA 6" Content="GTA 6 karakter profili" />
+                </ComboBox>
             </StackPanel>
         </c:Card>
     </c:StepLayout>

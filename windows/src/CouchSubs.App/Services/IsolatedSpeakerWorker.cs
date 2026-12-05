@@ -34,7 +34,7 @@ internal static class IsolatedSpeakerWorker
                 return 2;
             }
             var external = Environment.GetEnvironmentVariable("COUCHSUBS_PXPLAY_SPEAKER") == "1";
-            using var extractor = new GtaSpeakerEncoder(model, requestGpu: (external || File.Exists(GtaReferenceSpeakerBank.DefaultPath)) &&
+            using var extractor = new GtaSpeakerEncoder(model, requestGpu: (external || File.Exists(AppPaths.GtaSpeakerReferences)) &&
                 Environment.GetEnvironmentVariable("COUCHSUBS_DISABLE_SPEAKER_DIRECTML") != "1");
             if (extractor.Dimensions <= 0)
             {
@@ -42,18 +42,21 @@ internal static class IsolatedSpeakerWorker
                 return 3;
             }
             var registry = new HybridSpeakerRegistry();
+            var memory = new GameSpeakerMemory(AppPaths.SpeakerMemory);
+            List<string> profileIssues = [];
+            var memoryWritable = true;
             var references = new GtaReferenceSpeakerBank();
             string? refinementId = null;
             DateTime? baseWriteTime = null;
-            var refinementPath = GtaReferenceSpeakerBank.DefaultPath + ".refined";
-            if (File.Exists(GtaReferenceSpeakerBank.DefaultPath))
+            var refinementPath = AppPaths.GtaSpeakerReferences + ".refined";
+            if (File.Exists(AppPaths.GtaSpeakerReferences))
             {
                 try
                 {
                     var referenceModelHash = GtaReferenceSpeakerBank.ModelHash(model);
-                    references = GtaReferenceSpeakerBank.Load(GtaReferenceSpeakerBank.DefaultPath, referenceModelHash, extractor.Dimensions, upgrade: true);
-                    baseWriteTime = File.GetLastWriteTimeUtc(GtaReferenceSpeakerBank.DefaultPath);
-                    refinementId = referenceModelHash + ":" + GtaReferenceSpeakerBank.ModelHash(GtaReferenceSpeakerBank.DefaultPath);
+                    references = GtaReferenceSpeakerBank.Load(AppPaths.GtaSpeakerReferences, referenceModelHash, extractor.Dimensions, upgrade: true);
+                    baseWriteTime = File.GetLastWriteTimeUtc(AppPaths.GtaSpeakerReferences);
+                    refinementId = referenceModelHash + ":" + GtaReferenceSpeakerBank.ModelHash(AppPaths.GtaSpeakerReferences);
                     if (File.Exists(refinementPath))
                         references = GtaReferenceSpeakerBank.Load(refinementPath, refinementId, extractor.Dimensions);
                 }
@@ -61,26 +64,34 @@ internal static class IsolatedSpeakerWorker
                 { /* An invalid local reference file must not disable game learning. */ }
             }
             var learned = new GtaReferenceSpeakerBank();
-            var learnedPath = GtaReferenceSpeakerBank.DefaultPath + ".pxplay";
+            var learnedPath = AppPaths.GtaSpeakerReferences + ".pxplay";
             string? learnedModel = null;
             if (external)
             {
                 try
                 {
                     var hash = GtaReferenceSpeakerBank.ModelHash(model);
-                    learned = GtaReferenceSpeakerBank.Load(learnedPath, hash, extractor.Dimensions);
+                    learned = SpeakerProfileRecovery.Load(learnedPath,
+                        path => GtaReferenceSpeakerBank.Load(path, hash, extractor.Dimensions),
+                        profileIssues.Add) ?? new GtaReferenceSpeakerBank();
                     learnedModel = hash;
                 }
-                catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException) { }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    profileIssues.Add("profile_access_failed");
+                }
             }
             var learning = new PxPlayProfileLearning(references, learned);
-            bool SaveLearned()
+            bool SaveLearned(bool forget = false)
             {
                 if (learnedModel is null) return false;
-                try { learned.Save(learnedPath, learnedModel); return true; }
+                try
+                {
+                    learned.Save(learnedPath, learnedModel, preservePrevious: !forget);
+                    return true;
+                }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
             }
-            var memory = new GameSpeakerMemory(GameSpeakerMemory.DefaultDirectory);
             string? activeGame = null;
             var samples = new float[32000];
             var count = 0;
@@ -94,7 +105,8 @@ internal static class IsolatedSpeakerWorker
                 {
                     name, count = (references.Get(name)?.Count ?? 0) + (learned.Get(name)?.Count ?? 0)
                 }).Where(profile => profile.count > 0).ToArray();
-            Reply(new { protocol = 1, ready = true, modelLoaded = true, profiles });
+            Reply(new { protocol = 1, ready = true, modelLoaded = true, profiles, profileIssues });
+            profileIssues.Clear();
             string? input;
             while ((input = Console.In.ReadLine()) is not null)
             {
@@ -112,7 +124,13 @@ internal static class IsolatedSpeakerWorker
                     droppedReason = "game_changed";
                     activeGame = requestedGame;
                     registry.Reset();
-                    memory.Load(activeGame, registry);
+                    memoryWritable = true;
+                    try { memory.Load(activeGame, registry, profileIssues.Add); }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                    {
+                        memoryWritable = false;
+                        profileIssues.Add("profile_access_failed");
+                    }
                     count = 0;
                     references.ResetContinuity();
                     learning.Reset();
@@ -132,13 +150,13 @@ internal static class IsolatedSpeakerWorker
                 {
                     count = 0;
                     registry.Reset();
-                    memory.Delete(activeGame);
+                    if (memoryWritable) memory.Delete(activeGame);
                     if (external && GtaReferenceSpeakerBank.AppliesTo(activeGame))
                     {
                         learning.Reset();
                         foreach (var character in GtaCharacterCatalog.Embedded.Characters)
                             learned.Forget(character.Name);
-                        SaveLearned();
+                        SaveLearned(forget: true);
                     }
                     Reply(new { protocol = 1, ready = true, modelLoaded = true });
                     continue;
@@ -146,7 +164,7 @@ internal static class IsolatedSpeakerWorker
                 if (packet.RenameFrom is not null && packet.RenameTo is not null)
                 {
                     count = 0;
-                    if (registry.Rename(packet.RenameFrom, packet.RenameTo))
+                    if (registry.Rename(packet.RenameFrom, packet.RenameTo) && memoryWritable)
                         memory.Save(activeGame, registry);
                     Reply(new { protocol = 1, ready = true, modelLoaded = true });
                     continue;
@@ -157,10 +175,10 @@ internal static class IsolatedSpeakerWorker
                     if (external && GtaReferenceSpeakerBank.AppliesTo(activeGame))
                     {
                         learning.Reset();
-                        if (learned.Forget(packet.ForgetSpeaker)) SaveLearned();
+                        if (learned.Forget(packet.ForgetSpeaker)) SaveLearned(forget: true);
                     }
-                    if (registry.Forget(packet.ForgetSpeaker))
-                        memory.Save(activeGame, registry);
+                    if (registry.Forget(packet.ForgetSpeaker) && memoryWritable)
+                        memory.Save(activeGame, registry, preservePrevious: false);
                     Reply(new { protocol = 1, ready = true, modelLoaded = true });
                     continue;
                 }
@@ -197,7 +215,8 @@ internal static class IsolatedSpeakerWorker
                 if (ended)
                 {
                     var boundary = labelChanged ? packet.Label is null ? "cue_lost" : "speaker_changed" : "vad_gap";
-                    if (external && PxPlayEnrollmentWindow.CanEnroll(count, complete: false, windowLabel)) Evaluate(complete: false, boundary);
+                    if (external && PxPlayEnrollmentWindow.CanMatchShortLine(count))
+                        Evaluate(complete: false, boundary);
                     else if (external && windowLabel is not null && count > 0)
                     {
                         enrollmentStatus = "short_window";
@@ -235,7 +254,8 @@ internal static class IsolatedSpeakerWorker
                 Reply(new { protocol = 1, ready = true, modelLoaded = true, speaker = identity?.Name, confidence = identity?.Confidence,
                     reference = identity?.FromReferenceBank == true, backend = extractor.Backend, inferenceMs,
                     referenceSamples = identity?.ReferenceSamples, learnedSamples, learnedCharacter, matchStatus, best, runnerUp,
-                    enrollmentStatus, pendingSamples, windowMs, windowEnd });
+                    enrollmentStatus, pendingSamples, windowMs, windowEnd, profileIssues });
+                profileIssues.Clear();
 
                 void Evaluate(bool complete, string boundary)
                 {
@@ -253,7 +273,7 @@ internal static class IsolatedSpeakerWorker
                         var before = registry.Count;
                         var revision = references.Revision;
                         var gta = GtaReferenceSpeakerBank.AppliesTo(activeGame);
-                        var result = complete && gta ? references.Match(vector, allowRefinement: !external,
+                        var result = gta ? references.Match(vector, allowRefinement: !external,
                             Environment.TickCount64, supplemental: external ? learned : null,
                             observe: (status, first, second) => (matchStatus, best, runnerUp) = (status, first, second)) : null;
                         if (external && gta && learnedModel is not null && windowLabel is { } label &&
@@ -282,12 +302,12 @@ internal static class IsolatedSpeakerWorker
                             ReferenceSamples = (references.Get(named)?.Count ?? 0) + (external ? learned.Get(named)?.Count ?? 0 : 0)
                         } : result;
                         if (refinementId is not null && revision != references.Revision &&
-                            baseWriteTime == File.GetLastWriteTimeUtc(GtaReferenceSpeakerBank.DefaultPath))
+                            baseWriteTime == File.GetLastWriteTimeUtc(AppPaths.GtaSpeakerReferences))
                         {
                             try { references.Save(refinementPath, refinementId); }
                             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
                         }
-                        if (registry.Count != before)
+                        if (memoryWritable && registry.Count != before)
                             memory.Save(activeGame, registry);
                     }
                     inferenceMs = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;

@@ -126,15 +126,14 @@ public sealed class GtaReferenceSpeakerBank
     public bool Forget(string name) =>
         GtaCharacterCatalog.MatchSpeaker(name) is { } key && profiles.Remove(key);
 
-    public void Save(string path, string modelHash)
+    public void Save(string path, string modelHash, bool preservePrevious = true)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             File.WriteAllText(temporary, JsonSerializer.Serialize(new StoredBank(3, modelHash, profiles)));
-            if (File.Exists(path)) File.Replace(temporary, path, path + ".previous");
-            else File.Move(temporary, path);
+            SpeakerProfileRecovery.Commit(temporary, path, preservePrevious);
         }
         finally { File.Delete(temporary); }
     }

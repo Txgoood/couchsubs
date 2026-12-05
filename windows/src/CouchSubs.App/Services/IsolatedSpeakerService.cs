@@ -16,7 +16,24 @@ namespace CouchSubs.App.Services;
 /// </summary>
 internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
 {
-    private static bool HasReferenceBank => File.Exists(GtaReferenceSpeakerBank.DefaultPath);
+    private string? profileNotice;
+    public string? ProfileNotice => Volatile.Read(ref profileNotice);
+
+    private void ReportProfileIssue(string? issue)
+    {
+        var message = issue switch
+        {
+            "profile_access_failed" => "Ses profili okunamadı. Dosya erişimi düzelene kadar bu profil için kayıt devre dışı.",
+            "recovered_previous" => "Ses profili önceki yedekten okundu.",
+            "quarantined_invalid" => "Bozuk veya uyumsuz ses profili ayrı dosyada saklandı.",
+            _ => null
+        };
+        if (message is null) return;
+        Volatile.Write(ref profileNotice, message);
+        CouchSubs.Core.LiveDiagnostics.Record("speaker.profile_recovery", source: issue);
+    }
+
+    private static bool HasReferenceBank => File.Exists(AppPaths.GtaSpeakerReferences);
     public static bool ExplicitlyEnabled => HasReferenceBank ||
         string.Equals(Environment.GetEnvironmentVariable("COUCHSUBS_ENABLE_ISOLATED_SPEAKER"), "1", StringComparison.Ordinal);
     private readonly object gate = new();
@@ -263,6 +280,7 @@ internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
                 var hello = await child.StandardOutput.ReadLineAsync(startup.Token).ConfigureAwait(false);
                 if (hello is null || !SpeakerWorkerProtocol.TryReadStatus(Encoding.UTF8.GetBytes(hello), out var health, startupInventory: true) ||
                     !health.Ready) { breaker.ReportFailure(); return; }
+                ReportProfileIssue(health.ProfileIssue);
                 if (external)
                 {
                     using var details = JsonDocument.Parse(hello);
@@ -312,6 +330,7 @@ internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
                     var response = await child.StandardOutput.ReadLineAsync(timeout.Token).ConfigureAwait(false);
                     if (response is null || !SpeakerWorkerProtocol.TryReadStatus(Encoding.UTF8.GetBytes(response), out var state) ||
                         !state.Ready) { breaker.ReportFailure(); break; }
+                    ReportProfileIssue(state.ProfileIssue);
                     if (edit)
                     {
                         lock (gate)

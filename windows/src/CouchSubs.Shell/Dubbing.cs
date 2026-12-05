@@ -109,6 +109,7 @@ public interface INeuralSpeechDetector
 public interface IAutomaticSpeakerDetector
 {
     bool BuiltInAvailable => true;
+    string? ProfileNotice => null;
     void ConfigureExternalSource(bool enabled) { }
     void ObserveSubtitle(string? speaker, int utterance, long now) { }
     AiPerformanceSnapshot Statistics => default;
@@ -532,15 +533,13 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
             DubbingEmotionMode.Neural => NeuralSpeech?.RecentSpeech == true,
             _ => true
         };
-        var emotion = EmotionMode == DubbingEmotionMode.Off || Engine == DubbingEngine.Fast
-            ? null : emotions.Resolve(line, EmotionMode, allowCarry);
-        // Build #159: optional text-grounded emotion safety. A mixed
-        // soundtrack can indicate speech activity, never emotional identity.
-        if (ExpressiveSafety && Engine != DubbingEngine.Fast)
+        SpeechEmotion? emotion;
+        lock (gate)
         {
-            lock (gate)
-                emotion = expressivePlanner.Resolve(line, emotion, EmotionMode,
-                    Environment.TickCount64, allowCarry);
+            emotion = EmotionMode == DubbingEmotionMode.Off || Engine == DubbingEngine.Fast
+                ? null : emotions.Resolve(line, EmotionMode, allowCarry);
+            if (ExpressiveSafety && Engine != DubbingEngine.Fast)
+                emotion = expressivePlanner.Resolve(line, emotion, EmotionMode, Environment.TickCount64, allowCarry);
         }
         var text = SpeechText.Prepare(line.Turkish, emotion);
         var url = new Uri($"http://127.0.0.1:{serverPort()}/voices/{voice.FileName()}.wav");

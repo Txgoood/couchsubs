@@ -1753,6 +1753,16 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
                 }
                 if (complete)
                 {
+                    if (pc && settings.Dubbing.AutoGameLibrary && !manualGamePinned)
+                    {
+                        foreach (var item in readItems)
+                        {
+                            if (GameTitleDetector.Detect(item.Source) is not { } title) continue;
+                            AutoSelectRecognizedGame(title);
+                            if (!IsCurrentScan() || cancellation.IsCancellationRequested) return;
+                            break;
+                        }
+                    }
                     changedWorldRegions.Clear();
                     // Progressive OCR can briefly report a broken fragment that
                     // a later result replaces. Learn from the completed scan.
@@ -2133,7 +2143,9 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
                 Environment.TickCount64 - named.Time < 10_000
                 ? GtaCharacterCatalog.Embedded.Characters.FirstOrDefault(character => GtaCharacterCatalog.VoiceKey(character) == named.Key)?.Name
                 : null;
+            var profileNotice = services.SpeakerDetector?.ProfileNotice;
             return $"{health.Level}: {health.Summary}" + Environment.NewLine +
+                (profileNotice is null ? "" : profileNotice + Environment.NewLine) +
                 (speaker is null ? "" : $"Sesinden tanınan karakter · {speaker} · skor %{latest!.Value.Score * 100:F1} · {latest.Value.Backend ?? "CPU"}" + Environment.NewLine) +
                 $"TTS ort.: {latency.AverageMs:F0} ms · en yüksek: {latency.PeakMs} ms · " +
                 $"yavaş işlem: {latency.SlowCalls}" + Environment.NewLine +

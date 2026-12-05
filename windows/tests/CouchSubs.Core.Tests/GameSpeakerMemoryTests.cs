@@ -37,6 +37,36 @@ public sealed class GameSpeakerMemoryTests
     }
 
     [Fact]
+    public void CorruptPrimaryIsQuarantinedAndPriorVoicesAreRestored()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "couchsubs-memory-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var memory = new GameSpeakerMemory(folder);
+            var before = new HybridSpeakerRegistry();
+            before.Resolve(Sample(1));
+            before.Resolve(Sample(1));
+            Assert.True(memory.Save("GTA 6", before));
+            Assert.True(memory.Save("GTA 6", before));
+            var primary = Assert.Single(Directory.GetFiles(folder, "*.json"));
+            File.WriteAllText(primary, "{truncated");
+            var notices = new List<string>();
+            var recovered = new HybridSpeakerRegistry();
+
+            Assert.True(memory.Load("GTA 6", recovered, notices.Add));
+            Assert.Equal(new[] { "quarantined_invalid", "recovered_previous" }, notices);
+            Assert.Equal("Ses 1", recovered.Resolve(Sample(1)).Name);
+            Assert.Equal("{truncated", File.ReadAllText(Assert.Single(Directory.GetFiles(folder, "*.invalid.*"))));
+
+            Assert.True(recovered.Forget("Ses 1"));
+            Assert.True(memory.Save("GTA 6", recovered, preservePrevious: false));
+            File.WriteAllText(primary, "{truncated");
+            Assert.False(memory.Load("GTA 6", new HybridSpeakerRegistry()));
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    [Fact]
     public void RenamedSpeakerKeepsSameEmbeddingAndCanBeForgotten()
     {
         var registry = new HybridSpeakerRegistry();
