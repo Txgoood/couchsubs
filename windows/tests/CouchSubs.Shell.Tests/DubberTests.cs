@@ -141,6 +141,54 @@ public class DubberTests
         }
     }
 
+    private sealed class StreetCaptionReader(params string[] captions) : ITextReader
+    {
+        private readonly Queue<string> frames = new(captions);
+        public string Read(Frame image) => frames.TryDequeue(out var next) ? next : "";
+    }
+
+    private sealed class StreetTranslator : ITextTranslator
+    {
+        public int Calls { get; private set; }
+        public Task<string> TranslateAsync(string source, CancellationToken cancellationToken = default)
+        {
+            Calls++;
+            return Task.FromResult(source.Replace("Did you see who ran past the store?", "Dükkânın önünden kimin koştuğunu gördün mü?")
+                .Replace("No, but I heard someone shout.", "Hayır, ama birinin bağırdığını duydum."));
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StreetNpcCaptionsKeepTwoSpeakersAndDoNotInterrupt(bool sameCaption)
+    {
+        const string a = "MIRA: Did you see who ran past the store?";
+        const string b = "OSCAR: No, but I heard someone shout.";
+        var frames = sameCaption ? new[] { a + "\n" + b, a + "\n" + b } : new[] { a, a, b, b };
+        var synth = new FakeSynth { SampleCount = 6000 };
+        var audio = new FakeAudio();
+        using var server = new SubtitleServer(0);
+        await using var dubber = new Dubber(new FakeModel(synth), audio, () => server, () => 8787,
+            action => action()) { Output = DubbingOutput.Computer, FinishCurrentLine = true };
+        var pipeline = new SubtitlePipeline(new StreetCaptionReader(frames), new StreetTranslator(), server)
+            { KeepPendingDialogue = true };
+        var submitted = new List<SpokenLine>();
+        var played = new System.Collections.Concurrent.ConcurrentQueue<string?>();
+        pipeline.SpeechReady += (lines, current) => { submitted.AddRange(lines); dubber.Speak(lines, current); };
+        dubber.PlaybackStarted += line => played.Enqueue(line.Speaker);
+        foreach (var _ in frames)
+        {
+            await pipeline.ProcessAsync(Frame.Blank(64, 64), new CropRegion());
+            await pipeline.WaitForTranslationsAsync();
+        }
+        await WaitUntil(() => audio.Played == 2);
+        Assert.Equal(["MIRA", "OSCAR"], played);
+        Assert.Equal(0, audio.Stopped);
+        Assert.Equal(2, submitted.Count);
+        Assert.All(submitted, line => Assert.True(line.EstimatedSourceEndMs.HasValue));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

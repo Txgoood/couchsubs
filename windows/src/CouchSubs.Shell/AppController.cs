@@ -990,7 +990,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
         pcCaption = new PcCaption(new TextLine(source, box), translation, display, Environment.TickCount64 + duration, cover);
         if (!cover && pcOverlay is { } overlay && overlay.Display == display && DrawPcOverlay(overlay, captionChanged: true)) return;
         var lines = SubtitlePresentation.Lines(source, translation, label => settings.Dubbing.Cast.UsesGtaCatalog &&
-            GtaCharacterCatalog.MatchSpeaker(label) is not null);
+            GtaCharacterCatalog.MatchSpeaker(label) is not null, settings.Dubbing.Cast.UsesGtaCatalog);
         PcSubtitleReady?.Invoke(translation, duration, display, cover ? box : null, lines);
     }
 
@@ -1528,6 +1528,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
             TimingMode = settings.Style.Timing,
             KeepPendingDialogue = IsPcMode,
             ShowInterfaceFallback = !(IsPcMode && worldReader is not null),
+            UseGtaNicknameColors = settings.Dubbing.Cast.UsesGtaCatalog,
             KnownSpeaker = label => settings.Dubbing.Cast.UsesGtaCatalog &&
                 GtaCharacterCatalog.MatchSpeaker(label) is not null
         };

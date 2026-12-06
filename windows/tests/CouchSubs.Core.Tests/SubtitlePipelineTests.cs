@@ -146,6 +146,59 @@ public class SubtitlePipelineTests
         Assert.Equal(["TR: " + second], sender.Sent);
     }
 
+    [Fact]
+    public async Task PcGroupedCaptionEstimatesSeparateOrderedFinishWindowsForExplicitSpeakers()
+    {
+        const string caption = "MIRA: Did you see who ran past the store?\nOSCAR: No, but I heard a shout.";
+        var pipeline = new SubtitlePipeline(new FakeReader(caption, caption), new FakeTranslator(), new FakeSender())
+            { KeepPendingDialogue = true };
+        var submitted = new List<SpokenLine>();
+        pipeline.SpeechReady += (lines, _) => submitted.AddRange(lines);
+
+        await Run(pipeline, 2);
+
+        Assert.Equal(["MIRA", "OSCAR"], submitted.Select(line => line.Speaker));
+        Assert.All(submitted, line => Assert.NotNull(line.EstimatedSourceEndMs));
+        var turnLength = LiveDialogueFit.EstimateSourceEnd("No, but I heard a shout.", 0);
+        Assert.Equal(turnLength, submitted[1].EstimatedSourceEndMs - submitted[0].EstimatedSourceEndMs);
+        Assert.Equal(submitted[0].PlayBeforeMs, submitted[1].PlayBeforeMs);
+    }
+
+    [Theory]
+    [InlineData("MIRA: Did you see anyone?\nMIRA: I heard someone too.")]
+    [InlineData("MIRA: Did you see anyone?\n- I heard someone too.")]
+    public async Task PcGroupedCaptionUsesLegacyTimingWhenTheSpeakerBoundaryIsUnclear(string caption)
+    {
+        var pipeline = new SubtitlePipeline(new FakeReader(caption, caption), new FakeTranslator(), new FakeSender())
+            { KeepPendingDialogue = true };
+        var submitted = new List<SpokenLine>();
+        pipeline.SpeechReady += (lines, _) => submitted.AddRange(lines);
+
+        await Run(pipeline, 2);
+
+        Assert.Equal(2, submitted.Count);
+        Assert.All(submitted, line => Assert.Null(line.EstimatedSourceEndMs));
+    }
+
+    [Fact]
+    public async Task PcGroupedGtaCaptionDoesNotSplitLuciaAndHerNicknameIntoSeparateFinishWindows()
+    {
+        const string caption = "Lucia: Did you see anyone?\nLu: I heard someone too.";
+        var pipeline = new SubtitlePipeline(new FakeReader(caption, caption), new FakeTranslator(), new FakeSender())
+        {
+            KeepPendingDialogue = true,
+            UseGtaNicknameColors = true,
+            KnownSpeaker = label => GtaCharacterCatalog.MatchSpeaker(label) is not null
+        };
+        var submitted = new List<SpokenLine>();
+        pipeline.SpeechReady += (lines, _) => submitted.AddRange(lines);
+
+        await Run(pipeline, 2);
+
+        Assert.Equal(["Lucia", "Lu"], submitted.Select(line => line.Speaker));
+        Assert.All(submitted, line => Assert.Null(line.EstimatedSourceEndMs));
+    }
+
     private sealed class RecoveringReader : ITextReader
     {
         private bool failed;

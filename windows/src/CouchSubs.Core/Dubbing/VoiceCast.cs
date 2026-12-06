@@ -158,7 +158,7 @@ public sealed class VoiceCast
 
     public string SpeakerKey(string name)
     {
-        var key = BuiltInKey(name);
+        var key = (UsesGtaCatalog ? GtaCharacterCatalog.MatchDialogueNickname(name) : null) ?? BuiltInKey(name);
         return Aliases.GetValueOrDefault(key, key);
     }
 

@@ -177,7 +177,18 @@
           name.textContent = line.speaker + ': ';
           caption.appendChild(name);
         }
-        caption.appendChild(document.createTextNode(line.text));
+        if (Array.isArray(line.parts) && line.parts.length && line.parts.every(function (part) {
+          return part && typeof part.text === 'string';
+        })) {
+          line.parts.forEach(function (part) {
+            if (typeof part.color === 'string' && /^#[0-9a-f]{6}$/i.test(part.color)) {
+              var word = document.createElement('span');
+              word.style.color = part.color;
+              word.textContent = part.text;
+              caption.appendChild(word);
+            } else caption.appendChild(document.createTextNode(part.text));
+          });
+        } else caption.appendChild(document.createTextNode(line.text));
       });
     }
     $('subtitle-text').style.whiteSpace = paragraphs ? 'pre-line' : '';

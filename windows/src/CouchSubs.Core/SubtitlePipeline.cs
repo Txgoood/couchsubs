@@ -73,6 +73,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
     public bool ShowInterfaceFallback { get; init; } = true;
     public Action<string?, int, long>? SpeakerObservation { get; set; }
     public Func<string, bool>? KnownSpeaker { get; set; }
+    public bool UseGtaNicknameColors { get; init; }
 
     public (string Source, string Translation)? LastPair { get; private set; }
     /// <summary>Son gösterilen çevirinin oyundaki altyazısının karedeki yeri.</summary>
@@ -352,7 +353,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
             var duration = SubtitleDuration(translated, TimingMode);
             if (speechEligible)
                 sender.SendDialogueSubtitle(translated, duration, SubtitlePresentation.IsReliableBox(box) ? box : null,
-                    SubtitlePresentation.Lines(source, translated, KnownSpeaker));
+                    SubtitlePresentation.Lines(source, translated, KnownSpeaker, UseGtaNicknameColors));
             else sender.SendSubtitle(translated, duration, box);
             sentTranslationId = LiveDiagnostics.LineKey(translated);
             LiveDiagnostics.Record("subtitle.tr.sent", source: LiveDiagnostics.LineKey(source).ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -386,15 +387,51 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
         }
         var spoken = lines is { Count: > 0 } ? lines : SubtitleDialogue.Parse(source, translated);
         var lineId = LiveDiagnostics.LineKey(translated);
-        // A single OCR block can include multiple speakers. Without reliable turn
-        // boundaries, don't give all of them the same estimated acoustic end.
-        var estimatedEnd = observedMs is { } observed && spoken.Count == 1
-            ? LiveDialogueFit.EstimateSourceEnd(spoken[0].English, observed) : (long?)null;
-        speech(spoken.Select(line => line with
+        var estimatedEnds = observedMs is { } observed
+            ? EstimateCaptionTurnEnds(source, spoken, observed) : null;
+        speech(spoken.Select((line, index) => line with
         {
-            DiagnosticId = lineId, PlayBeforeMs = deadline, EstimatedSourceEndMs = estimatedEnd
+            DiagnosticId = lineId, PlayBeforeMs = deadline, EstimatedSourceEndMs = estimatedEnds?[index]
         }).ToArray(), canStart);
     }
+
+    private long[]? EstimateCaptionTurnEnds(string source, IReadOnlyList<SpokenLine> spoken, long observed)
+    {
+        if (spoken.Count == 1)
+            return [LiveDialogueFit.EstimateSourceEnd(spoken[0].English, observed)];
+        if (spoken.Count is < 2 or > DialogueBacklog) return null;
+
+        // Require one explicitly labelled source line per translated turn. Lines
+        // inferred only from the translation, missing labels, or continuations of
+        // the same speaker retain the existing queue-only behavior.
+        var captions = SubtitleDialogue.Parse(source, source, KnownSpeaker);
+        if (captions.Count != spoken.Count) return null;
+        var durations = new long[spoken.Count];
+        for (var i = 0; i < captions.Count; i++)
+        {
+            var speaker = TimingSpeakerKey(captions[i].Speaker);
+            if (speaker is null || !string.Equals(speaker, TimingSpeakerKey(spoken[i].Speaker), StringComparison.OrdinalIgnoreCase) ||
+                (i > 0 && string.Equals(speaker, TimingSpeakerKey(captions[i - 1].Speaker), StringComparison.OrdinalIgnoreCase)))
+                return null;
+            durations[i] = LiveDialogueFit.EstimateSourceEnd(captions[i].English, 0);
+        }
+
+        // Estimate separate consecutive slots, not acoustic boundaries. A single
+        // screenful gets at most the same 8s window as a single caption.
+        var total = durations.Sum();
+        var window = Math.Min(total, 8000);
+        long elapsed = 0;
+        var ends = new long[spoken.Count];
+        for (var i = 0; i < ends.Length; i++)
+        {
+            elapsed += durations[i];
+            ends[i] = observed + elapsed * window / total;
+        }
+        return ends;
+    }
+
+    private string? TimingSpeakerKey(string? name) => name is not null && UseGtaNicknameColors
+        ? GtaCharacterCatalog.MatchDialogueNickname(name) ?? name : name;
 
     private bool CanStartSpeech(int current, int number)
     {

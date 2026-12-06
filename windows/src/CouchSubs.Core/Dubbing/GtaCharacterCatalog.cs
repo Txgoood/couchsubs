@@ -13,7 +13,8 @@ public sealed record GtaCharacter(string Id, string Name, IReadOnlyList<string> 
         var compare = System.Globalization.CultureInfo.InvariantCulture.CompareInfo;
         const System.Globalization.CompareOptions options =
             System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace;
-        return compare.IndexOf(Name, query, options) >= 0 ||
+        return GtaCharacterCatalog.MatchDialogueNickname(query) == GtaCharacterCatalog.VoiceKey(this) ||
+            compare.IndexOf(Name, query, options) >= 0 ||
             Aliases?.Any(alias => compare.IndexOf(alias, query, options) >= 0) == true ||
             Performers.Any(performer => compare.IndexOf(performer, query, options) >= 0);
     }
@@ -51,6 +52,14 @@ public sealed record GtaCharacterCatalog(int SchemaVersion, string Game, Uri Cre
         _ => VoiceCast.Key(character.Name),
     };
 
+    // These intentionally use exact tokens, never the OCR/fuzzy alias matcher.
+    public static string? MatchDialogueNickname(string? name) => name?.Trim().ToUpperInvariant() switch
+    {
+        "LU" => "LUCIA",
+        "J" => "JASON",
+        _ => null,
+    };
+
     private static string NormalizeLabel(string name)
     {
         var text = name.ToUpperInvariant().Replace('’', '\'').Normalize(NormalizationForm.FormD);
@@ -61,6 +70,7 @@ public sealed record GtaCharacterCatalog(int SchemaVersion, string Game, Uri Cre
     public static string? MatchSpeaker(string label, bool allowOcrCorrection = false)
     {
         if (string.IsNullOrWhiteSpace(label) || label.Length > 64) return null;
+        if (MatchDialogueNickname(label) is { } nickname) return nickname;
         var name = NormalizeLabel(label);
         if (SpeakerNames.Value.TryGetValue(name, out var exact)) return exact;
         if (!allowOcrCorrection || name.Length < 5 || !name.All(c => char.IsLetter(c) || c == ' '))

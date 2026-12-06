@@ -116,7 +116,15 @@ public sealed class PcResultWindow : Window
                 {
                     Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color))
                 });
-            label.Inlines.Add(new Run(line.Text));
+            if (line.Parts is { Count: > 0 } parts)
+                foreach (var part in parts)
+                {
+                    var run = new Run(part.Text);
+                    if (part.Color is { } partColor)
+                        run.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(partColor));
+                    label.Inlines.Add(run);
+                }
+            else label.Inlines.Add(new Run(line.Text));
         }
         var matchBackground = isSubtitle && style?.MatchGameBackground == true;
         var backdrop = new Border
