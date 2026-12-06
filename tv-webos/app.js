@@ -412,6 +412,7 @@
     if (style.textColor === 'yellow') $('subtitle-text').style.color = '#FFD84A';
     else if (style.textColor === 'cyan') $('subtitle-text').style.color = '#83EFFF';
     else if (style.textColor === 'white') $('subtitle-text').style.color = '#FFFFFF';
+    document.documentElement.classList.toggle('match-game-subtitle', style.matchGameBackground === true);
     if (typeof style.background === 'number') {
       var alpha = Math.max(0, Math.min(100, style.background)) / 100;
       $('subtitle-text').style.background = 'rgba(0, 0, 0, ' + alpha + ')';

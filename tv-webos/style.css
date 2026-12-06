@@ -196,3 +196,15 @@ html, body {
 }
 #demo-badge.hidden { display: none; }
 #demo-badge b { display: block; color: #F5B83D; font-size: 26px; margin-bottom: 4px; }
+
+.match-game-subtitle #subtitle-text,
+.match-game-subtitle #subtitle-text.dialogue.covered,
+.match-game-subtitle #subtitle-prev-text {
+  background: rgba(22, 21, 19, 0.56) !important;
+  border-radius: 4px;
+}
+.match-game-subtitle #subtitle-cover {
+  background: rgb(18, 17, 16);
+  box-shadow: none;
+  border-radius: 3px;
+}

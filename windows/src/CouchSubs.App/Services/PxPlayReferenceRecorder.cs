@@ -10,13 +10,22 @@ namespace CouchSubs.App.Services;
 internal static class PxPlayReferenceRecorder
 {
     private static readonly TranslationClipAudio.PcmFormat Format = new(48000, 2);
+    private static readonly SemaphoreSlim CaptureSlot = new(1);
     private const int IntervalMs = 1000 / TranslationClip.Fps;
 
-    public static async Task<ReferenceVideoImport.VideoInfo> RecordAsync(string path, CancellationToken stop)
+    public static async Task<ReferenceVideoImport.VideoInfo> RecordAsync(string path, CancellationToken stop, bool automatic = false)
     {
         if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348))
             throw new PlatformNotSupportedException("PXPlay süreç sesi için Windows 11 gerekli.");
 
+        if (!await CaptureSlot.WaitAsync(0, stop).ConfigureAwait(false))
+            throw new InvalidOperationException("PXPlay kaydı zaten devam ediyor.");
+        try { return await RecordWindowAsync(path, stop, automatic).ConfigureAwait(false); }
+        finally { CaptureSlot.Release(); }
+    }
+
+    private static async Task<ReferenceVideoImport.VideoInfo> RecordWindowAsync(string path, CancellationToken stop, bool automatic)
+    {
         var processes = Process.GetProcessesByName("PXPlay").Concat(Process.GetProcessesByName("javaw")).ToArray();
         try
         {
@@ -32,7 +41,7 @@ internal static class PxPlayReferenceRecorder
             using var capture = new ScaledGameCapture(windows[0].MainWindowHandle, true,
                 TranslationClip.Width, TranslationClip.Height);
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
-            limit.CancelAfter(TimeSpan.FromSeconds(60));
+            limit.CancelAfter(TimeSpan.FromSeconds(automatic ? 12 : 60));
             return await CaptureAsync(source, capture, path, limit).ConfigureAwait(false);
         }
         finally

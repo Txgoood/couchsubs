@@ -12,7 +12,7 @@ public static class ReferenceVideoImport
 
     public static async Task<string> SaveAsync(string directory, string sourcePath, bool authorized,
         TimeSpan? start, TimeSpan? end, Func<string, CancellationToken, Task<VideoInfo>> inspect,
-        CancellationToken token)
+        CancellationToken token, string pilot = "Day Release – Meet Mattia & Kat")
     {
         if (!authorized) throw new InvalidOperationException("Video kullanım iznini onayla.");
         token.ThrowIfCancellationRequested();
@@ -40,7 +40,7 @@ public static class ReferenceVideoImport
         {
             await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                var manifest = new Manifest(1, "Day Release – Meet Mattia & Kat", source.FullName, video, start, end);
+                var manifest = new Manifest(1, pilot, source.FullName, video, start, end);
                 await JsonSerializer.SerializeAsync(stream, manifest,
                     new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true }, token).ConfigureAwait(false);
                 await stream.FlushAsync(token).ConfigureAwait(false);

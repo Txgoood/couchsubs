@@ -56,6 +56,7 @@ public partial class SettingsWindow : Window
         Placement.SelectedItem = Placement.Items.Cast<ComboBoxItem>().First(item => (string)item.Tag == settings.Style.Placement.ToString());
         ShowPlacement(settings.Style.Placement);
         BackgroundOpacity.Value = settings.Style.Background;
+        MatchGameBackground.IsChecked = settings.Style.MatchGameBackground;
         Bold.IsChecked = settings.Style.Bold;
         SubtitleColor.SelectedItem = SubtitleColor.Items.Cast<ComboBoxItem>()
             .First(item => (string)item.Tag == settings.Style.TextColor.ToString());
@@ -278,6 +279,9 @@ public partial class SettingsWindow : Window
         FixedPanel.Visibility = isFixed ? Visibility.Visible : Visibility.Collapsed;
         FollowsHint.Visibility = isFixed ? Visibility.Collapsed : Visibility.Visible;
     }
+
+    private void OnMatchGameBackground(object sender, RoutedEventArgs e) =>
+        Update(s => s with { Style = s.Style with { MatchGameBackground = MatchGameBackground.IsChecked == true } });
 
     private void OnBackground(object sender, RoutedPropertyChangedEventArgs<double> e) =>
         Update(s => s with { Style = s.Style with { Background = (int)Math.Round(e.NewValue) } });

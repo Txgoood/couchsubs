@@ -51,13 +51,13 @@ public sealed class PcResultWindow : Window
 
     /// <summary>PC oyun çevirisini seçilen laptop/Agon ekranında göster.</summary>
     public static void DisplayOnMonitor(string text, int milliseconds, string displayId, TextBox? sourceBox,
-        IReadOnlyList<SubtitleDisplayLine>? lines)
+        IReadOnlyList<SubtitleDisplayLine>? lines, SubtitleStyle? style = null)
     {
         current?.Close();
         System.Drawing.Rectangle? bounds;
         try { bounds = WindowsGameScreenCapture.BoundsFor(displayId); }
         catch (InvalidOperationException) { bounds = null; }
-        current = new PcResultWindow(text, milliseconds, bounds, isSubtitle: true, sourceBox: sourceBox, lines: lines);
+        current = new PcResultWindow(text, milliseconds, bounds, isSubtitle: true, sourceBox: sourceBox, lines: lines, style: style);
         current.Show();
     }
 
@@ -66,8 +66,25 @@ public sealed class PcResultWindow : Window
         if (current is { isSubtitle: true } window) window.Close();
     }
 
+    private static Color SampleBackdrop(System.Drawing.Rectangle screen, TextBox? box)
+    {
+        // Sample just outside the English text so bright glyphs do not bias the estimate.
+        var y = screen.Top + Math.Clamp((int)(screen.Height * (box?.Top ?? .88)) - 6, 0, screen.Height - 1);
+        try
+        {
+            using var sample = new System.Drawing.Bitmap(48, 1);
+            using var graphics = System.Drawing.Graphics.FromImage(sample);
+            graphics.CopyFromScreen(screen.Left + (screen.Width - 48) / 2, y, 0, 0, sample.Size);
+            var luminance = Enumerable.Range(0, sample.Width)
+                .Select(x => sample.GetPixel(x, 0))
+                .Average(c => .21 * c.R + .72 * c.G + .07 * c.B);
+            return Color.FromArgb(luminance >= 160 ? (byte)160 : luminance >= 80 ? (byte)142 : (byte)132, 22, 21, 19);
+        }
+        catch (System.ComponentModel.Win32Exception) { return Color.FromArgb(142, 22, 21, 19); }
+    }
+
     private PcResultWindow(string text, int milliseconds, System.Drawing.Rectangle? screen = null, bool isSubtitle = false,
-        TextBox? sourceBox = null, IReadOnlyList<SubtitleDisplayLine>? lines = null)
+        TextBox? sourceBox = null, IReadOnlyList<SubtitleDisplayLine>? lines = null, SubtitleStyle? style = null)
     {
         this.isSubtitle = isSubtitle;
         monitorBounds = screen;
@@ -101,15 +118,30 @@ public sealed class PcResultWindow : Window
                 });
             label.Inlines.Add(new Run(line.Text));
         }
+        var matchBackground = isSubtitle && style?.MatchGameBackground == true;
         var backdrop = new Border
         {
             Background = new SolidColorBrush(Color.FromArgb(cover ? (byte)0xF5 : isSubtitle ? (byte)0xCE : (byte)0xEE, 0, 0, 0)),
             CornerRadius = new CornerRadius(isSubtitle ? 6 : 12)
         };
-        if (cover) backdrop.Effect = new DropShadowEffect { Color = Colors.Black, ShadowDepth = 0, BlurRadius = 11, Opacity = .8 };
+        if (matchBackground)
+        {
+            backdrop.Background = new SolidColorBrush(Color.FromArgb(142, 22, 21, 19));
+            backdrop.CornerRadius = new CornerRadius(4);
+        }
+        if (cover && !matchBackground) backdrop.Effect = new DropShadowEffect { Color = Colors.Black, ShadowDepth = 0, BlurRadius = 11, Opacity = .8 };
         var panel = new Grid { Margin = cover ? new Thickness(7) : new Thickness(0) };
         label.Margin = isSubtitle ? new Thickness(8, 2, 8, 2) : new Thickness(20, 14, 20, 14);
         panel.Children.Add(backdrop);
+        var sourceMask = new Border
+        {
+            Background = new SolidColorBrush(Color.FromRgb(18, 17, 16)),
+            CornerRadius = new CornerRadius(3),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = Visibility.Collapsed
+        };
+        if (matchBackground && cover) panel.Children.Add(sourceMask);
         panel.Children.Add(label);
         Content = panel;
 
@@ -130,11 +162,19 @@ public sealed class PcResultWindow : Window
             var bottomRight = dpi.Transform(new System.Windows.Point(bounds.Value.Right, bounds.Value.Bottom));
             var width = bottomRight.X - topLeft.X;
             var height = bottomRight.Y - topLeft.Y;
+            if (matchBackground)
+                backdrop.Background = new SolidColorBrush(SampleBackdrop(bounds.Value, cover ? sourceBox : null));
             if (cover && sourceBox is { } box)
             {
                 MaxWidth = width;
                 MinWidth = Math.Min(width, (box.Right - box.Left) * width + 22);
                 MinHeight = Math.Min(height, (box.Bottom - box.Top) * height + 22);
+                if (matchBackground)
+                {
+                    sourceMask.Width = (box.Right - box.Left) * width + 8;
+                    sourceMask.Height = (box.Bottom - box.Top) * height + 6;
+                    sourceMask.Visibility = Visibility.Visible;
+                }
                 label.FontSize = Math.Clamp(height * .027, 16, 52);
                 UpdateLayout();
                 Left = Math.Clamp(topLeft.X + (box.Left + box.Right) * width / 2 - ActualWidth / 2,

@@ -41,7 +41,8 @@ public sealed record SubtitleStyle(
     int Background = 85,
     bool Bold = false,
     SubtitleTimingMode Timing = SubtitleTimingMode.Adaptive,
-    SubtitleTextColor TextColor = SubtitleTextColor.Yellow);
+    SubtitleTextColor TextColor = SubtitleTextColor.Yellow,
+    bool MatchGameBackground = false);
 
 /// <summary>Altyazıları TV'ye ileten taraf (gerçekte <see cref="SubtitleServer"/>).</summary>
 public interface ISubtitleSender
@@ -451,6 +452,7 @@ public sealed class SubtitleServer(int port = 8787, bool listenOnLan = false) : 
             ["bold"] = style.Bold,
             ["bottomPercent"] = style.BottomPercent,
             ["fontSize"] = style.FontSize,
+            ["matchGameBackground"] = style.MatchGameBackground,
             ["placement"] = style.Placement.ToString().ToLowerInvariant(),
             ["timing"] = style.Timing.ToString().ToLowerInvariant(),
             ["textColor"] = style.TextColor.ToString().ToLowerInvariant(),

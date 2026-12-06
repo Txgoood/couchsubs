@@ -304,7 +304,7 @@ def analyze(args):
     from inworld_streaming_probe import isolate_stream, save_pcm16_wav
 
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
-    if manifest["schemaVersion"] != 1 or manifest["pilot"] != PILOT:
+    if manifest["schemaVersion"] != 1 or manifest["pilot"] not in {PILOT, "Smart Dubbing"}:
         raise ValueError("Geçersiz Smart Dubbing pilot kaydı.")
     start, end = bounds(manifest)
     source = local_file(manifest["sourcePath"])
@@ -340,7 +340,7 @@ def analyze(args):
         if args.save_stems:
             for name, samples in (("speech", speech), ("music-estimate", music), ("effects-residual", effects)):
                 save_pcm16_wav(staging / f"{name}.wav", samples)
-        publish(staging / "analysis.json", {"schemaVersion": 1, "pilot": PILOT, "start": start, "end": end,
+        publish(staging / "analysis.json", {"schemaVersion": 1, "pilot": manifest["pilot"], "start": start, "end": end,
                 "language": detected_language, "languageProbability": probability, "asrAudio": args.asr_audio,
                 "stages": stages, "speakerDevice": "cpu",
                 "backgroundMethod": "harmonic estimate and residual",

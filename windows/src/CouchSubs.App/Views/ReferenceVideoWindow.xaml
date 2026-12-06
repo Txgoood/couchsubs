@@ -5,7 +5,11 @@
         Title="Smart Dubbing · Referans video" Width="610" SizeToContent="Height"
         ResizeMode="NoResize" WindowStartupLocation="CenterOwner">
     <StackPanel Margin="20">
-        <TextBlock Text="Day Release – Meet Mattia &amp; Kat" FontWeight="SemiBold" />
+        <TextBlock Text="Referans öğrenimi" FontWeight="SemiBold" />
+        <CheckBox x:Name="AutoCapture" Content="Kendi PXPlay oturumumdan otomatik örnek al"
+                  Click="OnAutoCapture" Margin="0,8,0,0" />
+        <TextBlock Text="Oyun açıkken kısa örnekler alınır. Sıradaki kayıtlar PXPlay kapandığında analiz edilir."
+                   TextWrapping="Wrap" Margin="0,4,0,0" />
         <TextBlock Text="İsteğe bağlı sahne aralığı (saat:dakika:saniye)"
                    Margin="0,12,0,4" TextWrapping="Wrap" />
         <UniformGrid Columns="2">
@@ -19,13 +23,13 @@
             </StackPanel>
         </UniformGrid>
         <CheckBox x:Name="Permission" Checked="OnPermissionChanged" Unchecked="OnPermissionChanged" Margin="0,12,0,8">
-            <TextBlock Text="Bu videoyu referans analizi için kullanma iznim var." TextWrapping="Wrap" />
+            <TextBlock Text="Seçeceğim kayıtları referans analizi için kullanma iznim var." TextWrapping="Wrap" />
         </CheckBox>
         <TextBlock x:Name="Status" TextWrapping="Wrap" Margin="0,4,0,8" AutomationProperties.LiveSetting="Polite" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
             <Button x:Name="Record" Content="PXPlay kaydı al" Click="OnRecord" Margin="0,0,8,0" />
             <Button Content="Pilot kayıtları" Click="OnManage" Margin="0,0,8,0" />
-            <Button x:Name="Import" Content="Video seç ve kaydet" Click="OnImport" Margin="0,0,8,0"
+            <Button x:Name="Import" Content="Videoları sıraya al" Click="OnImport" Margin="0,0,8,0"
                     IsEnabled="False" />
             <Button Content="Kapat" IsCancel="True" />
         </StackPanel>

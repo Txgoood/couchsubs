@@ -34,7 +34,10 @@ public partial class ShellWindow : Window
         };
         // Bilgisayarda gösterilecek çeviriler küçük, üstte duran bir kutuda çıkar.
         controller.PcResultReady += PcResultWindow.Display;
-        controller.PcSubtitleReady += PcResultWindow.DisplayOnMonitor;
+        void DisplayPcSubtitle(string text, int duration, string display, CouchSubs.Core.TextBox? box,
+            IReadOnlyList<CouchSubs.Core.Dubbing.SubtitleDisplayLine>? lines) =>
+            PcResultWindow.DisplayOnMonitor(text, duration, display, box, lines, controller.Settings.Style);
+        controller.PcSubtitleReady += DisplayPcSubtitle;
         controller.PcSubtitleClear += PcResultWindow.ClearSubtitle;
         controller.PcWorldTextReady += PcWorldTextWindow.Display;
         controller.PcWorldTextClear += PcWorldTextWindow.Clear;
@@ -42,7 +45,7 @@ public partial class ShellWindow : Window
         {
             controller.PropertyChanged -= OnChanged;
             controller.PcResultReady -= PcResultWindow.Display;
-            controller.PcSubtitleReady -= PcResultWindow.DisplayOnMonitor;
+            controller.PcSubtitleReady -= DisplayPcSubtitle;
             controller.PcSubtitleClear -= PcResultWindow.ClearSubtitle;
             controller.PcWorldTextReady -= PcWorldTextWindow.Display;
             controller.PcWorldTextClear -= PcWorldTextWindow.Clear;

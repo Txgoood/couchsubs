@@ -207,6 +207,9 @@
                         <local:DubbingCard x:Name="Dubbing" />
                         <Button Content="Smart Dubbing · Referans video" HorizontalAlignment="Left"
                                 Margin="0,12,0,0" Click="OnReferenceVideo" />
+                            <CheckBox x:Name="MatchGameBackground" Margin="0,8,0,0"
+                                      Content="Altyazı arka planını oyunla eşleştir"
+                                      Checked="OnMatchGameBackground" Unchecked="OnMatchGameBackground" />
                     </StackPanel>
                     <StackPanel Visibility="Collapsed">
                         <TextBlock Text="Ekran ve alan" Style="{StaticResource HeadlineText}" Margin="0,0,0,12" />

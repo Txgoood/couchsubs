@@ -14,9 +14,11 @@ namespace CouchSubs.App;
 public partial class App : Application
 {
     private ITranslationMemory? translationMemory;
+    private readonly CancellationTokenSource learning = new();
 
     protected override void OnExit(ExitEventArgs e)
     {
+        learning.Cancel();
         try { translationMemory?.FlushAsync().GetAwaiter().GetResult(); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { }
         base.OnExit(e);
@@ -67,5 +69,6 @@ public partial class App : Application
         var window = new ShellWindow(controller);
         MainWindow = window;
         window.Show();
+        _ = Task.Run(() => ReferenceLearning.RunAsync(learning.Token));
     }
 }

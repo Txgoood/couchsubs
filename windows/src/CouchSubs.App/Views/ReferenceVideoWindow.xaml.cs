@@ -15,7 +15,21 @@ public partial class ReferenceVideoWindow : Window
     private CancellationTokenSource? pending;
     private CancellationTokenSource? recording;
 
-    public ReferenceVideoWindow() => InitializeComponent();
+    public ReferenceVideoWindow()
+    {
+        InitializeComponent();
+        AutoCapture.IsChecked = ReferenceLearning.CaptureEnabled;
+    }
+
+    private void OnAutoCapture(object sender, RoutedEventArgs e)
+    {
+        try { ReferenceLearning.SetCapture(AutoCapture.IsChecked == true); }
+        catch (IOException error)
+        {
+            AutoCapture.IsChecked = ReferenceLearning.CaptureEnabled;
+            Status.Text = error.Message;
+        }
+    }
 
     protected override void OnClosed(EventArgs e)
     {
@@ -44,7 +58,7 @@ public partial class ReferenceVideoWindow : Window
         {
             var info = await Task.Run(() => PxPlayReferenceRecorder.RecordAsync(picker.FileName, cancellation.Token));
             var manifest = await ReferenceVideoImport.SaveAsync(Path.Combine(AppPaths.Data, "reference-analysis"),
-                picker.FileName, true, null, null, (_, _) => Task.FromResult(info), CancellationToken.None);
+                picker.FileName, true, null, null, (_, _) => Task.FromResult(info), CancellationToken.None, "Smart Dubbing");
             Permission.IsChecked = false;
             Status.Text = $"Oyun kaydı analiz listesine eklendi. {Path.GetFileName(manifest)}";
         }
@@ -77,7 +91,7 @@ public partial class ReferenceVideoWindow : Window
             return;
         }
 
-        var picker = new OpenFileDialog { Filter = "Video (*.mp4;*.mov;*.m4v;*.avi;*.wmv)|*.mp4;*.mov;*.m4v;*.avi;*.wmv" };
+        var picker = new OpenFileDialog { Multiselect = true, Filter = "Video (*.mp4;*.mov;*.m4v;*.avi;*.wmv)|*.mp4;*.mov;*.m4v;*.avi;*.wmv" };
         if (picker.ShowDialog(this) != true) return;
 
         using var cancellation = new CancellationTokenSource();
@@ -89,9 +103,33 @@ public partial class ReferenceVideoWindow : Window
         Status.Text = "Video bilgileri okunuyor…";
         try
         {
-            var manifest = await ReferenceVideoImport.SaveAsync(Path.Combine(AppPaths.Data, "reference-analysis"),
-                picker.FileName, Permission.IsChecked == true, start, end, InspectAsync, cancellation.Token);
-            Status.Text = $"Pilot kaydı oluşturuldu. {Path.GetFileName(manifest)}";
+            var queued = 0;
+            var errors = new List<string>();
+            foreach (var path in picker.FileNames)
+            {
+                try
+                {
+                    var info = await InspectAsync(path, cancellation.Token);
+                    var from = start ?? TimeSpan.Zero;
+                    var to = end ?? info.Duration;
+                    if (from < TimeSpan.Zero || to > info.Duration || from >= to || start.HasValue != end.HasValue)
+                        throw new InvalidDataException("Başlangıç ve bitiş kayıt süresi içinde olmalı.");
+                    for (; from < to; from += TimeSpan.FromSeconds(60))
+                    {
+                        var until = from + TimeSpan.FromSeconds(60);
+                        if (until > to) until = to;
+                        var manifest = await ReferenceVideoImport.SaveAsync(ReferenceLearning.DirectoryPath, path,
+                            true, from, until, (_, _) => Task.FromResult(info), cancellation.Token, "Smart Dubbing");
+                        ReferenceLearning.Queue(manifest, "auto");
+                        queued++;
+                    }
+                }
+                catch (Exception error) when (error is not OperationCanceledException)
+                {
+                    errors.Add($"{Path.GetFileName(path)}: {error.Message}");
+                }
+            }
+            Status.Text = $"{queued} kayıt bölümü sıraya alındı. {string.Join(" ", errors)}";
             Permission.IsChecked = false;
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
