@@ -2,7 +2,7 @@
 # Windows uygulaması: yerel DLL'i (libchiaki + FFmpeg) MSYS2 ile derler, .NET testlerini koşar,
 # uygulamayı tek klasör olarak yayınlar.
 name: windows
-# Paired Windows v0.3.46 (Build #196) + webOS v0.9.74 (Build #196).
+# Paired Windows v0.3.47 (Build #197) + webOS v0.9.75 (Build #197).
 
 on:
   push:
@@ -162,6 +162,13 @@ jobs:
         run: |
           python -m compileall -q tools/priority1
           python -m unittest discover -s tools/priority1 -p "test_*.py" -v
+
+      - name: Smart Dubbing referans analizi testleri
+        shell: pwsh
+        run: |
+          python -m pip install numpy scipy
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest discover -s tools/reference-analysis -p "test_*.py" -v
 
       - uses: actions/download-artifact@v4
         if: inputs.with-android

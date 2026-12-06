@@ -28,6 +28,10 @@
 
   <ItemGroup>
     <Resource Include="Assets\logo.png" />
+    <None Update="Services\ReferenceAnalysisWorker.py" Link="reference-analysis\ReferenceAnalysisWorker.py"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\..\tools\priority1\inworld_streaming_probe.py" Link="reference-analysis\inworld_streaming_probe.py"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Update="Services\SmoothVideoWorker.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- ShellWindow.xaml pencere simgesi olarak bunu okur; ApplicationIcon yalnız exe simgesidir. -->
     <Resource Include="Assets\CouchSubs.ico" />

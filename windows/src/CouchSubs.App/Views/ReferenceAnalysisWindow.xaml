@@ -1,0 +1,54 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<Window x:Class="CouchSubs.App.Views.ReferenceAnalysisWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Smart Dubbing · Pilot kayıtları" Width="940" Height="600"
+        MinWidth="680" MinHeight="420" WindowStartupLocation="CenterOwner">
+    <DockPanel Margin="16">
+        <StackPanel DockPanel.Dock="Top">
+            <WrapPanel>
+                <Button Content="Pilot kaydı aç" Click="OnOpen" Margin="0,0,8,4" />
+                <Button Content="Python seç" Click="OnPython" Margin="0,0,8,4" />
+                <Button Content="Türkçe ASR model klasörü seç" Click="OnModel" Margin="0,0,8,4" />
+                <CheckBox x:Name="Cuda" Content="RTX / CUDA" VerticalAlignment="Center" Margin="0,0,10,4" />
+                <CheckBox x:Name="Stems" Content="Ayrıştırılmış WAV dosyalarını sakla" VerticalAlignment="Center" />
+            </WrapPanel>
+            <TextBlock x:Name="SourceInfo" TextWrapping="Wrap" Margin="0,4" />
+            <WrapPanel Margin="0,4">
+                <CheckBox x:Name="Permission" Content="Bu videoyu analiz etme iznim var." VerticalAlignment="Center" />
+                <Button x:Name="Run" Content="Yerel analizi başlat" Click="OnAnalyze" Margin="12,0,8,0" />
+                <Button x:Name="Cancel" Content="Analizi iptal et" Click="OnCancel" IsEnabled="False" />
+            </WrapPanel>
+            <TextBlock x:Name="Status" TextWrapping="Wrap" Margin="0,4,0,8" AutomationProperties.LiveSetting="Polite" />
+        </StackPanel>
+        <WrapPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+            <Label Content="Seçili replikteki karakter" Target="{Binding ElementName=Character}" />
+            <ComboBox x:Name="Character" Width="260" DisplayMemberPath="Name" SelectedValuePath="Id" IsTextSearchEnabled="True" />
+            <Button Content="Eşlemeyi kaydet" Click="OnAssign" Margin="8,0,0,0" />
+        </WrapPanel>
+        <TabControl>
+            <TabItem Header="Replikler">
+                <DataGrid x:Name="Lines" IsReadOnly="True" AutoGenerateColumns="False"
+                          SelectionMode="Single" SelectionChanged="OnLineChanged">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Başlangıç (sn)" Binding="{Binding Start}" />
+                        <DataGridTextColumn Header="Bitiş (sn)" Binding="{Binding End}" />
+                        <DataGridTextColumn Header="Konuşmacı" Binding="{Binding Speaker}" />
+                        <DataGridTextColumn Header="Karakter / aday" Binding="{Binding Character}" />
+                        <DataGridTextColumn Header="Türkçe replik" Binding="{Binding Text}" Width="*" />
+                        <DataGridTextColumn Header="Ton / duygu ipucu" Binding="{Binding Delivery}" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </TabItem>
+            <TabItem Header="Sahne imzaları">
+                <DataGrid x:Name="Scenes" IsReadOnly="True" AutoGenerateColumns="False">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Zaman (sn)" Binding="{Binding Time}" />
+                        <DataGridTextColumn Header="Görüntü imzası" Binding="{Binding Hash}" Width="*" />
+                        <DataGridCheckBoxColumn Header="Sahne geçişi adayı" Binding="{Binding CutCandidate}" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</Window>

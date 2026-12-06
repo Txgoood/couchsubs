@@ -22,6 +22,11 @@ public partial class ReferenceVideoWindow : Window
         base.OnClosed(e);
     }
 
+    private void OnManage(object sender, RoutedEventArgs e)
+    {
+        if (pending is null) new ReferenceAnalysisWindow { Owner = this }.ShowDialog();
+    }
+
     private void OnPermissionChanged(object sender, RoutedEventArgs e)
     {
         if (Import is not null) Import.IsEnabled = pending is null && Permission.IsChecked == true;
