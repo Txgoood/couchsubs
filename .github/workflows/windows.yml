@@ -193,6 +193,7 @@ jobs:
 
       # Keep paired release numbers aligned without affecting Android/Tizen versions.
       - name: Windows ve webOS build numaraları uyumlu mu
+        id: paired-version
         shell: pwsh
         run: |
           $props = Get-Content windows/Directory.Build.props -Raw
@@ -225,11 +226,12 @@ jobs:
           $expectedIpk = "dist/tv-app/com.couchsubs.tv_$($tv.version)_all.ipk"
           if (-not (Test-Path $expectedIpk)) { throw "webOS IPK üretilmedi: $expectedIpk" }
           Write-Host "Paired Windows v$windowsVersion ve webOS v$($tv.version) · Build #$buildNumber doğrulandı"
+          "webos-artifact=couchsubs-webos-v$platformVersion-build$buildNumber-ipk" >> $env:GITHUB_OUTPUT
 
       # Always expose the standalone IPK separately from the Windows EXE artifact.
       - uses: actions/upload-artifact@v4
         with:
-          name: couchsubs-webos-v0.9.73-build195-ipk
+          name: ${{ steps.paired-version.outputs.webos-artifact }}
           path: dist/tv-app/*.ipk
           if-no-files-found: error
 
@@ -239,6 +241,15 @@ jobs:
         run: |
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then VERSION="${GITHUB_REF_NAME#v}"; else VERSION="$(sed -n 's/.*<Version>\([^<]*\)<\/Version>.*/\1/p' windows/Directory.Build.props)"; fi
           dotnet publish windows/src/CouchSubs.App -c Release -r win-x64 --self-contained -o publish/CouchSubs -p:Version="$VERSION"
+
+      - name: Smart Dubbing analiz dosyaları Windows paketinde mi
+        shell: pwsh
+        run: |
+          foreach ($file in @("ReferenceAnalysisWorker.py", "inworld_streaming_probe.py")) {
+            if (-not (Test-Path "publish/CouchSubs/reference-analysis/$file")) {
+              throw "Smart Dubbing dosyası pakette yok: $file"
+            }
+          }
 
       - name: DirectML konuşmacı paketi yayın klasöründe mi
         shell: pwsh
