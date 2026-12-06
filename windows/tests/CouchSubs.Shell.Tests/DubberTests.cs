@@ -43,8 +43,10 @@ public class DubberTests
         public int Played;
         public int Stopped;
         public Action? OnPlay;
+        public byte[] LastWav = [];
         public void Play(byte[] wav)
         {
+            LastWav = wav;
             Interlocked.Increment(ref Played);
             OnPlay?.Invoke();
         }
@@ -140,7 +142,7 @@ public class DubberTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task PcPlaybackOnlyCutsAnObsoleteLongTailWhenReplacementIsReady(bool replaces)
+    public async Task PcPlaybackFinishesEvenWhenSubtitleExpiresAndReplacementIsReady(bool replaces)
     {
         var synth = new FakeSynth { SampleCount = 48000 };
         var audio = new FakeAudio();
@@ -156,7 +158,61 @@ public class DubberTests
         };
         dubber.Speak([new SpokenLine("First.", "İlk.")], () => Volatile.Read(ref current));
         await WaitUntil(() => audio.Played == 2);
-        Assert.Equal(replaces ? 1 : 0, audio.Stopped);
+        Assert.Equal(0, audio.Stopped);
+    }
+
+    [Fact]
+    public async Task PcPlaybackSpeedsUpALongTurnWhenTheNextDeadlineIsNear()
+    {
+        var synth = new FakeSynth { SampleCount = 48000 };
+        var audio = new FakeAudio();
+        using var server = new SubtitleServer(0);
+        await using var dubber = new Dubber(new FakeModel(synth), audio, () => server, () => 8787,
+            action => action()) { Output = DubbingOutput.Computer, FinishCurrentLine = true };
+        var now = Environment.TickCount64;
+        dubber.Speak([
+            new("Opening.", "Başlangıç.", "Jason"),
+            new("Urgent.", "Acele.", "Mattia", NewTurn: true) { PlayBeforeMs = now + 1200 },
+        ]);
+        await WaitUntil(() => audio.Played == 1);
+
+        var normal = new SpeechAudio(
+            [.. Enumerable.Range(0, synth.SampleCount).Select(i => MathF.Sin(i * 0.1f) * 0.5f)], 24000)
+            .Tightened().WithVoiceRate(dubber.Cast.Assignments["JASON"].PlaybackRate());
+        Assert.Equal(normal.WithVoiceRate(1.10).Samples.Length, SpeechAudio.FromWav(audio.LastWav).Samples.Length);
+        await WaitUntil(() => dubber.LateLines == 1);
+        Assert.Equal(1, audio.Played);
+        Assert.Equal(0, audio.Stopped);
+    }
+
+    [Fact]
+    public async Task RapidCharacterTurnsKeepTheirOrderAndDiscardOverloadBeforePlayback()
+    {
+        var synth = new FakeSynth { SampleCount = 19000 };
+        var audio = new FakeAudio();
+        using var server = new SubtitleServer(0);
+        await using var dubber = new Dubber(new FakeModel(synth), audio, () => server, () => 8787,
+            action => action()) { Output = DubbingOutput.Computer, FinishCurrentLine = true };
+        var played = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        dubber.PlaybackStarted += line => played.Enqueue(line.English);
+        audio.OnPlay = () =>
+        {
+            if (audio.Played != 1) return;
+            var now = Environment.TickCount64;
+            dubber.Speak([new("Expired.", "Süresi geçti.", "Jason") { PlayBeforeMs = now + 80 }]);
+            dubber.Speak([new("Low priority.", "Eskimiş.")]);
+            dubber.Speak([new("Next.", "Sıradaki.", "Mattia", NewTurn: true)]);
+            dubber.Speak([new("Latest.", "En yeni.", "Kat", NewTurn: true)]);
+            dubber.Speak([new("Answer.", "Cevap.", "Lucia", NewTurn: true)]);
+        };
+
+        dubber.Speak([new("Opening.", "Başlangıç.", "Jason")]);
+        await WaitUntil(() => audio.Played == 4);
+
+        Assert.Equal(["Opening.", "Next.", "Latest.", "Answer."], played);
+        Assert.Equal(0, audio.Stopped);
+        Assert.True(dubber.LateLines >= 1);
+        Assert.True(dubber.Timing.DroppedLines >= 1);
     }
 
     [Fact]
