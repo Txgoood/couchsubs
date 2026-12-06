@@ -2,7 +2,8 @@
 # Windows uygulaması: yerel DLL'i (libchiaki + FFmpeg) MSYS2 ile derler, .NET testlerini koşar,
 # uygulamayı tek klasör olarak yayınlar.
 name: windows
-# Paired Windows v0.3.50 (Build #200) + webOS v0.9.78 (Build #200).
+run-name: "${{ github.event.head_commit.message || 'CouchSubs Windows' }}"
+# Paired Windows v0.3.51 (Build #201) + webOS v0.9.79 (Build #201).
 
 on:
   push:

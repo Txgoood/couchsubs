@@ -16,7 +16,8 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
     // New subtitles replace visual translation requests. PC dialogue can keep
     // a few earlier requests for speech without putting stale text on screen.
     private CancellationTokenSource? latestTranslation;
-    private sealed record PendingDialogue(int Number, string Source, long Deadline, CancellationTokenSource Cancellation)
+    private sealed record PendingDialogue(int Number, string Source, long Deadline, long ObservedMs,
+        CancellationTokenSource Cancellation)
     {
         public bool Completed { get; set; }
         public string? Translation { get; set; }
@@ -215,7 +216,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
                                 Interlocked.Increment(ref droppedDialogue);
                                 LiveDiagnostics.Record("dubbing.translation_dropped", line: LiveDiagnostics.LineKey(dropped.Source));
                             }
-                            pendingDialogue.Add(new(number, action.Text!, now + DialogueBudgetMilliseconds, tokenSource));
+                            pendingDialogue.Add(new(number, action.Text!, now + DialogueBudgetMilliseconds, capturedAt, tokenSource));
                             tokenSource.CancelAfter(DialogueBudgetMilliseconds);
                         }
                     }
@@ -293,7 +294,8 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
             if (string.IsNullOrWhiteSpace(next.Translation) || SpeechReady is not { } play) continue;
             lastDispatchedSpeech = next.Source;
             lastDispatchedSpeechSeen = now;
-            DispatchSpeech(play, next.Source, next.Translation, () => CanStartSpeech(current, next.Number), next.Deadline);
+            DispatchSpeech(play, next.Source, next.Translation, () => CanStartSpeech(current, next.Number),
+                next.Deadline, next.ObservedMs);
         }
     }
 
@@ -371,7 +373,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
     }
 
     private void DispatchSpeech(Action<IReadOnlyList<SpokenLine>, Func<bool>> speech, string source,
-        string translated, Func<bool> canStart, long? deadline = null)
+        string translated, Func<bool> canStart, long? deadline = null, long? observedMs = null)
     {
         var lines = translator.SpokenLines(source, translated);
         if (KnownSpeaker is { } known)
@@ -384,7 +386,14 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
         }
         var spoken = lines is { Count: > 0 } ? lines : SubtitleDialogue.Parse(source, translated);
         var lineId = LiveDiagnostics.LineKey(translated);
-        speech(spoken.Select(line => line with { DiagnosticId = lineId, PlayBeforeMs = deadline }).ToArray(), canStart);
+        // A single OCR block can include multiple speakers. Without reliable turn
+        // boundaries, don't give all of them the same estimated acoustic end.
+        var estimatedEnd = observedMs is { } observed && spoken.Count == 1
+            ? LiveDialogueFit.EstimateSourceEnd(spoken[0].English, observed) : (long?)null;
+        speech(spoken.Select(line => line with
+        {
+            DiagnosticId = lineId, PlayBeforeMs = deadline, EstimatedSourceEndMs = estimatedEnd
+        }).ToArray(), canStart);
     }
 
     private bool CanStartSpeech(int current, int number)

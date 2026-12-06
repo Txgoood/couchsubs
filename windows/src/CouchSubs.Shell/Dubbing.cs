@@ -489,7 +489,6 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
             next = finishCurrent ? null : Next(number);
             try
             {
-                if (!ready.Preview) PlaybackStarted?.Invoke(ready.Line);
                 await PlayAsync(ready, ready.Preview ? DubbingOutput.Computer : Output, number);
             }
             catch (Exception error)
@@ -616,6 +615,30 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                 var timer = Stopwatch.StartNew();
                 var result = (await engine.SynthesizeAsync(text, url, token)).Tightened()
                     .WithVoiceRate(voice.PlaybackRate()).SoftEdges();
+                if (preview is null && FinishCurrentLine && Output == DubbingOutput.Computer &&
+                    line.EstimatedSourceEndMs is { } sourceEnd && number == Generation)
+                {
+                    var now = Environment.TickCount64;
+                    if (!LiveDialogueFit.Fits(result.Duration * 1000 / 1.10, sourceEnd, now) &&
+                        Math.Min(sourceEnd, PcDeadline(line, submittedMs)) - now >= LiveDialogueFit.MinimumRetryBudgetMs &&
+                        LiveDialogueFit.ShorterTurkish(line.Turkish) is { } shorter)
+                    {
+                        try
+                        {
+                            var candidate = (await engine.SynthesizeAsync(SpeechText.Prepare(shorter, emotion), url, token))
+                                .Tightened().WithVoiceRate(voice.PlaybackRate()).SoftEdges();
+                            if (candidate.Samples.Length > 0 && candidate.Duration < result.Duration)
+                            {
+                                result = candidate;
+                                LiveDiagnostics.Record("dubbing.pc_shortened", line: line.DiagnosticId ?? LiveDiagnostics.LineKey(line.Turkish));
+                            }
+                        }
+                        catch (Exception) when (!token.IsCancellationRequested)
+                        {
+                            LiveDiagnostics.Record("dubbing.pc_shortening_failed", line: line.DiagnosticId ?? LiveDiagnostics.LineKey(line.Turkish));
+                        }
+                    }
+                }
                 timer.Stop();
                 lock (gate)
                 {
@@ -659,16 +682,20 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
         var now = Environment.TickCount64;
         if (pcDialogue)
         {
-            long? nextBudget = null;
+            long? nextBudget = ready.Line.EstimatedSourceEndMs is { } sourceEnd
+                ? sourceEnd - now - LiveDialogueFit.OutputReserveMs : null;
             lock (gate)
             {
                 if (number != generation) return;
+                long? followingBudget = null;
                 if (preparedDuringPlayback is { } prepared && prepared.Deadline >= now &&
                     (!prepared.Task.IsCompleted || prepared.Task.IsCompletedSuccessfully && prepared.Task.Result is not null))
-                    nextBudget = prepared.Deadline - now - 60;
-                if (nextBudget is null && queue.FirstOrDefault(pending =>
+                    followingBudget = prepared.Deadline - now - LiveDialogueFit.OutputReserveMs;
+                if (followingBudget is null && queue.FirstOrDefault(pending =>
                         IsQueuedLineCurrent(pending.Line, pending.SubmittedMs, pending.CanStart)) is { } queued)
-                    nextBudget = PcDeadline(queued.Line, queued.SubmittedMs) - now - 60;
+                    followingBudget = PcDeadline(queued.Line, queued.SubmittedMs) - now - LiveDialogueFit.OutputReserveMs;
+                if (followingBudget is { } following)
+                    nextBudget = nextBudget is { } own ? Math.Min(own, following) : following;
             }
             var rate = PcPlaybackRate(speech.Duration * 1000, nextBudget);
             if (rate > 1)
@@ -691,11 +718,24 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                 if (pcDialogue) RecordPcDrop(ready.Line, now - ready.SubmittedMs, "expired_before_playback");
                 return;
             }
+            if (pcDialogue && ready.Line.EstimatedSourceEndMs is { } sourceEnd &&
+                !LiveDialogueFit.Fits(milliseconds, sourceEnd, now))
+            {
+                // The original translation remains available as subtitles. Do not start
+                // audio that would already be out of sync, and never cut a playing turn.
+                Interlocked.Increment(ref lateLines);
+                RecordPcDrop(ready.Line, now - ready.SubmittedMs, "does_not_fit_estimate");
+                return;
+            }
             if (!ready.Preview)
             {
+                PlaybackStarted?.Invoke(ready.Line);
+                if (disposed || number != generation) return;
                 var line = ready.Line.DiagnosticId ?? LiveDiagnostics.LineKey(ready.Line.Turkish);
                 LiveDiagnostics.Record("dubbing.playback_queue", now - ready.SynthesizedMs, output.ToString(), line: line);
                 LiveDiagnostics.Record("dubbing.playback_request", now - ready.SubmittedMs, output.ToString(), line: line);
+                if (pcDialogue && ready.Line.EstimatedSourceEndMs is { } end)
+                    LiveDiagnostics.Record("dubbing.pc_estimated_finish_margin", end - now - milliseconds, line: line);
             }
             if (output == DubbingOutput.Tv) server().SendSpeech(wav, milliseconds);
             else audio.Play(wav);

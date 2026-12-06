@@ -13,6 +13,7 @@ public class DubberTests
         public List<(string Text, Uri Voice)> Calls { get; } = [];
         public TimeSpan Delay { get; init; }
         public int SampleCount { get; init; } = 1200;
+        public Func<string, int>? SampleCountForText { get; init; }
         public Action<string>? SynthesisStarted { get; init; }
         /// <summary>Verilirse her seslendirme bu açılana kadar bekler: testler süreye değil sıraya dayanır.</summary>
         public TaskCompletionSource? Gate { get; set; }
@@ -24,7 +25,8 @@ public class DubberTests
             if (Gate is { } gate) await gate.Task;
             if (Delay > TimeSpan.Zero) await Task.Delay(Delay, cancellationToken);
             // 0,05 sn ses: testler hızlı biter.
-            return new SpeechAudio([.. Enumerable.Range(0, SampleCount).Select(i => MathF.Sin(i * 0.1f) * 0.5f)], 24000);
+            return new SpeechAudio([.. Enumerable.Range(0, SampleCountForText?.Invoke(text) ?? SampleCount)
+                .Select(i => MathF.Sin(i * 0.1f) * 0.5f)], 24000);
         }
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
@@ -252,6 +254,50 @@ public class DubberTests
         await WaitUntil(() => dubber.LateLines == 1);
         Assert.Empty(synth.Calls);
         Assert.Equal(0, audio.Played);
+    }
+
+    [Fact]
+    public async Task PcRetriesOnceWithEquivalentShorterSpeechAndKeepsTheOriginalTranslation()
+    {
+        var synth = new FakeSynth { SampleCountForText = text => text.Contains("şu anda") ? 72000 : 6000 };
+        var audio = new FakeAudio();
+        using var server = new SubtitleServer(0);
+        await using var dubber = new Dubber(new FakeModel(synth), audio, () => server, () => 8787,
+            action => action()) { Output = DubbingOutput.Computer, FinishCurrentLine = true };
+        var original = "Şu anda kuzey kapısını açma, Jason.";
+        string? reported = null;
+        dubber.PlaybackStarted += line => reported = line.Turkish;
+        dubber.Speak([new("Don't open the north gate now, Jason.", original, "Jason")
+            { EstimatedSourceEndMs = Environment.TickCount64 + 1600 }]);
+        await WaitUntil(() => audio.Played == 1);
+
+        Assert.Equal(["şu anda kuzey kapısını açma, Jason.", "şimdi kuzey kapısını açma, Jason."],
+            synth.Calls.Select(call => call.Text));
+        Assert.Equal(original, reported);
+        Assert.Equal(0, audio.Stopped);
+    }
+
+    [Fact]
+    public async Task PcSkipsUnfittableAudioBeforePlaybackAndContinuesWithTheNextTurn()
+    {
+        var synth = new FakeSynth { SampleCountForText = text => text.Contains("bekleme") ? 72000 : 6000 };
+        var audio = new FakeAudio();
+        using var server = new SubtitleServer(0);
+        await using var dubber = new Dubber(new FakeModel(synth), audio, () => server, () => 8787,
+            action => action()) { Output = DubbingOutput.Computer, FinishCurrentLine = true };
+        var started = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        dubber.PlaybackStarted += line => started.Enqueue(line.English);
+        dubber.Speak([
+            new("Do not wait for me at gate 12.", "12 numaralı kapıda beni bekleme.", "Jason")
+                { EstimatedSourceEndMs = Environment.TickCount64 + 1000 },
+            new("Okay.", "Tamam.", "Lucia", NewTurn: true)
+        ]);
+        await WaitUntil(() => audio.Played == 1);
+
+        Assert.Equal(["Okay."], started);
+        Assert.Equal(1, dubber.LateLines);
+        Assert.Equal(0, audio.Stopped);
+        Assert.Equal(2, synth.Calls.Count);
     }
 
     [Fact]

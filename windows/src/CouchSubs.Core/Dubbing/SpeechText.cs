@@ -14,6 +14,41 @@ public sealed record SpokenLine(string English, string Turkish, string? Speaker 
     public bool IdentifiedByAudio { get; init; }
     public int? DiagnosticId { get; init; }
     public long? PlayBeforeMs { get; init; }
+    public long? EstimatedSourceEndMs { get; init; }
+}
+
+/// <summary>Conservative OCR-based fallback, not a measured acoustic end time.</summary>
+public static class LiveDialogueFit
+{
+    public const int OutputReserveMs = 60;
+    public const int MinimumRetryBudgetMs = 650;
+
+    public static long EstimateSourceEnd(string english, long observedMs)
+    {
+        var words = english.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
+        return observedMs + Math.Clamp(550L + words * 340L, 1300L, 8000L);
+    }
+
+    public static bool Fits(double audioMs, long endMs, long nowMs) =>
+        audioMs + OutputReserveMs <= endMs - nowMs;
+
+    // Only shorten explicitly equivalent openings and standalone hesitation.
+    // No word-count truncation: keep negations, names, numbers and directions.
+    public static string? ShorterTurkish(string original)
+    {
+        var text = original.Trim();
+        foreach (var (prefix, replacement) in new[]
+        {
+            ("şey, ", ""), ("ee, ", ""), ("şu anda ", "şimdi "),
+            ("ne yazık ki ", "maalesef "),
+        })
+        {
+            if (!text.StartsWith(prefix, true, CultureInfo.GetCultureInfo("tr-TR"))) continue;
+            var shorter = replacement + text[prefix.Length..].TrimStart();
+            if (shorter.Any(char.IsLetterOrDigit)) return shorter;
+        }
+        return null;
+    }
 }
 
 /// <summary>Pocket TTS Turkish'in duygu etiketleri; etiketsiz cümle düz okunur.</summary>
