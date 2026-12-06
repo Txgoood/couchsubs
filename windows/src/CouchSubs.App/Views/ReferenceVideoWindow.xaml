@@ -2,7 +2,7 @@
 <Window x:Class="CouchSubs.App.Views.ReferenceVideoWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Smart Dubbing · Referans video" Width="510" SizeToContent="Height"
+        Title="Smart Dubbing · Referans video" Width="610" SizeToContent="Height"
         ResizeMode="NoResize" WindowStartupLocation="CenterOwner">
     <StackPanel Margin="20">
         <TextBlock Text="Day Release – Meet Mattia &amp; Kat" FontWeight="SemiBold" />
@@ -23,6 +23,7 @@
         </CheckBox>
         <TextBlock x:Name="Status" TextWrapping="Wrap" Margin="0,4,0,8" AutomationProperties.LiveSetting="Polite" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="Record" Content="PXPlay kaydı al" Click="OnRecord" Margin="0,0,8,0" />
             <Button Content="Pilot kayıtları" Click="OnManage" Margin="0,0,8,0" />
             <Button x:Name="Import" Content="Video seç ve kaydet" Click="OnImport" Margin="0,0,8,0"
                     IsEnabled="False" />

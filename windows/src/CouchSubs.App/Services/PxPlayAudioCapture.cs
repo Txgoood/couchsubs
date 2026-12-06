@@ -45,7 +45,7 @@ internal sealed class PxPlayAudioCapture : IPxPlayAudioCapture
     }
 
     internal static async Task CaptureProcessAsync(Process process, Action<short[], int, int> receive,
-        CancellationToken token, Action? started = null)
+        CancellationToken token, Action? started = null, Action<short[], long>? timedReceive = null)
     {
         using var activation = new AudioActivation(process.Id);
         var audio = await activation.OpenAsync(token).ConfigureAwait(false);
@@ -73,22 +73,35 @@ internal sealed class PxPlayAudioCapture : IPxPlayAudioCapture
                 while (pending != 0)
                 {
                     token.ThrowIfCancellationRequested();
-                    capture.GetBuffer(out var data, out var frames, out var flags, out _, out _);
+                    capture.GetBuffer(out var data, out var frames, out var flags, out _, out var timestamp);
                     try
                     {
-                        if ((flags & 1) != 0) used = 0; // discontinuity
-                        for (var offset = 0; offset < frames * Channels;)
+                        if (timedReceive is not null)
                         {
-                            if (used == 0) packetStarted = Environment.TickCount64;
-                            var length = Math.Min(packet.Length - used, frames * Channels - offset);
-                            if ((flags & 2) != 0) Array.Clear(packet, used, length);
-                            else Marshal.Copy(IntPtr.Add(data, offset * sizeof(short)), packet, used, length);
-                            used += length;
-                            offset += length;
-                            if (used != packet.Length) continue;
-                            receive(packet, Channels, Rate);
-                            packet = new short[packet.Length];
-                            used = 0;
+                            // WASAPI QPC is in 100 ns units, like WGC SystemRelativeTime.
+                            if (timestamp != 0 && (flags & 4) == 0 && frames > 0)
+                            {
+                                var samples = new short[frames * Channels];
+                                if ((flags & 2) == 0) Marshal.Copy(data, samples, 0, samples.Length);
+                                timedReceive(samples, checked((long)timestamp));
+                            }
+                        }
+                        else
+                        {
+                            if ((flags & 1) != 0) used = 0; // discontinuity
+                            for (var offset = 0; offset < frames * Channels;)
+                            {
+                                if (used == 0) packetStarted = Environment.TickCount64;
+                                var length = Math.Min(packet.Length - used, frames * Channels - offset);
+                                if ((flags & 2) != 0) Array.Clear(packet, used, length);
+                                else Marshal.Copy(IntPtr.Add(data, offset * sizeof(short)), packet, used, length);
+                                used += length;
+                                offset += length;
+                                if (used != packet.Length) continue;
+                                receive(packet, Channels, Rate);
+                                packet = new short[packet.Length];
+                                used = 0;
+                            }
                         }
                     }
                     finally { capture.ReleaseBuffer(frames); }

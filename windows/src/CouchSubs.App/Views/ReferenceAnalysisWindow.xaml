@@ -9,7 +9,12 @@
             <WrapPanel>
                 <Button Content="Pilot kaydı aç" Click="OnOpen" Margin="0,0,8,4" />
                 <Button Content="Python seç" Click="OnPython" Margin="0,0,8,4" />
-                <Button Content="Türkçe ASR model klasörü seç" Click="OnModel" Margin="0,0,8,4" />
+                <Button Content="ASR model klasörü seç" Click="OnModel" Margin="0,0,8,4" />
+                <ComboBox x:Name="SourceLanguage" SelectedIndex="0" Margin="0,0,8,4" AutomationProperties.Name="Kaynak konuşma dili">
+                    <ComboBoxItem Tag="auto" Content="Dil: otomatik" />
+                    <ComboBoxItem Tag="en" Content="İngilizce oyun sesi" />
+                    <ComboBoxItem Tag="tr" Content="Türkçe konuşma" />
+                </ComboBox>
                 <CheckBox x:Name="Cuda" Content="RTX / CUDA" VerticalAlignment="Center" Margin="0,0,10,4" />
                 <CheckBox x:Name="Stems" Content="Ayrıştırılmış WAV dosyalarını sakla" VerticalAlignment="Center" />
             </WrapPanel>
@@ -35,7 +40,7 @@
                         <DataGridTextColumn Header="Bitiş (sn)" Binding="{Binding End}" />
                         <DataGridTextColumn Header="Konuşmacı" Binding="{Binding Speaker}" />
                         <DataGridTextColumn Header="Karakter / aday" Binding="{Binding Character}" />
-                        <DataGridTextColumn Header="Türkçe replik" Binding="{Binding Text}" Width="*" />
+                        <DataGridTextColumn Header="Kaynak replik" Binding="{Binding Text}" Width="*" />
                         <DataGridTextColumn Header="Ton / duygu ipucu" Binding="{Binding Delivery}" />
                     </DataGrid.Columns>
                 </DataGrid>

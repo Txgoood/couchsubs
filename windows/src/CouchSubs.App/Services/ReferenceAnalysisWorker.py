@@ -112,6 +112,8 @@ def scene_signatures(path, start, end):
     next_sample = start
     previous = None
     previous_luma = None
+    previous_chroma = None
+    last_cut = None
     signatures = []
     for timestamp, frame in source_frames(path, "video", start, end):
         if timestamp < next_sample:
@@ -121,9 +123,16 @@ def scene_signatures(path, start, end):
         bits = (gray[:, 1:] > gray[:, :-1]).reshape(64)
         signature = int.from_bytes(np.packbits(bits).tobytes(), "big")
         luma = int(gray.mean())
-        cut = previous is None or (signature ^ previous).bit_count() >= 22 or abs(luma - previous_luma) >= 30
-        signatures.append({"time": round(timestamp, 3), "hash": f"{signature:016x}{luma:02x}", "cutCandidate": cut})
-        previous, previous_luma = signature, luma
+        rgb = frame.reformat(width=12, height=8, format="rgb24").to_ndarray().mean(axis=(0, 1))
+        chroma = tuple(int(channel / 8) for channel in rgb)
+        changed = previous is None or (signature ^ previous).bit_count() >= 24 or (
+            abs(luma - previous_luma) >= 28 and sum(abs(a - b) for a, b in zip(chroma, previous_chroma)) >= 12)
+        cut = changed and (last_cut is None or timestamp - last_cut >= 0.9)
+        if cut:
+            last_cut = timestamp
+        signatures.append({"time": round(timestamp, 3), "hash": f"{signature:016x}{luma:02x}",
+                           "color": "".join(f"{channel:02x}" for channel in chroma), "cutCandidate": cut})
+        previous, previous_luma, previous_chroma = signature, luma, chroma
     if not signatures:
         raise ValueError("Aralıkta okunabilir video karesi yok.")
     return signatures
@@ -147,23 +156,6 @@ def split_background(background):
         estimates.append(estimate[:len(channel)])
     music = np.stack(estimates, axis=1)
     return music, background - music
-
-
-def choose_cluster(embedding, clusters, threshold=0.64, margin=0.06):
-    import numpy as np
-
-    length = np.linalg.norm(embedding)
-    if not np.isfinite(length) or length == 0:
-        return None, None
-    vector = embedding / length
-    scores = sorted(((float(center @ vector), index) for index, center in enumerate(clusters)), reverse=True)
-    if scores and scores[0][0] >= threshold:
-        score, index = scores[0]
-        if len(scores) > 1 and score - scores[1][0] < margin:
-            return None, round(score, 3)
-        return f"S{index + 1}", round(score, 3)
-    clusters.append(vector)
-    return f"S{len(clusters)}", None
 
 
 def prosody(samples, words):
@@ -208,14 +200,14 @@ def infer_with_fallback(stage, preferred, report, action):
     return value
 
 
-def transcribe(audio, model_path, device):
+def transcribe(audio, model_path, device, language):
     from faster_whisper import WhisperModel
 
     model = WhisperModel(str(model_path), device=device, local_files_only=True, cpu_threads=4,
                          compute_type="float16" if device == "cuda" else "int8")
-    segments, _ = model.transcribe(audio, language="tr", beam_size=3, vad_filter=True,
+    segments, info = model.transcribe(audio, language=None if language == "auto" else language, beam_size=5, vad_filter=True,
                                    word_timestamps=True, condition_on_previous_text=False)
-    return list(segments)
+    return list(segments), info.language, float(info.language_probability)
 
 
 def word_groups(segment):
@@ -233,15 +225,45 @@ def word_groups(segment):
         yield group[0].start, group[-1].end, "".join(item.word for item in group)
 
 
+def cluster_turns(embeddings, threshold=0.66):
+    """Use evidence from all turns so the first noisy embedding cannot anchor a scene."""
+    import numpy as np
+
+    vectors = {}
+    for index, embedding in enumerate(embeddings):
+        if embedding is not None and np.isfinite(embedding).all():
+            norm = np.linalg.norm(embedding)
+            if norm > 0:
+                vectors[index] = embedding / norm
+    groups = [[i] for i in vectors]
+    while len(groups) > 1:
+        best = max((float(np.mean([vectors[a] @ vectors[b] for a in left for b in right])), i, j)
+                   for i, left in enumerate(groups) for j, right in enumerate(groups[:i]))
+        similarity, i, j = best
+        if similarity < threshold:
+            break
+        groups[j].extend(groups.pop(i))
+
+    assignments = [(None, None)] * len(embeddings)
+    for label, group in enumerate(sorted((g for g in groups if len(g) > 1), key=min), start=1):
+        for index in group:
+            peers = [float(vectors[index] @ vectors[peer]) for peer in group if index != peer]
+            # A single turn has no independent evidence to support a speaker cluster.
+            if peers and min(peers) >= threshold - 0.08:
+                assignments[index] = (f"S{label}", round(float(np.mean(peers)), 3))
+    return assignments
+
+
 def timeline(segments, speech, start, end, speaker_model):
     import numpy as np
     import sherpa_onnx
 
     extractor = sherpa_onnx.SpeakerEmbeddingExtractor(sherpa_onnx.SpeakerEmbeddingExtractorConfig(
         model=str(speaker_model), num_threads=2, provider="cpu"))
-    clusters = []
-    lines = []
-    groups = sorted((group for segment in segments for group in word_groups(segment)), key=lambda group: group[0])
+    lines, embeddings = [], []
+    groups = sorted((group for segment in segments
+                     if segment.no_speech_prob < 0.6 or segment.avg_logprob >= -0.8
+                     for group in word_groups(segment)), key=lambda group: group[0])
     for begin, finish, transcript in groups:
         text = transcript.strip()
         left = max(0, begin)
@@ -249,18 +271,28 @@ def timeline(segments, speech, start, end, speaker_model):
         if not text or not left < right:
             continue
         audio = speech[round(left * 16000):round(right * 16000)]
-        label, score = None, None
-        if len(audio) >= 19200:
+        metrics = prosody(audio, len(text.split()))
+        embedding = None
+        if len(audio) >= 24000 and metrics["rmsDb"] >= -46:
             stream = extractor.create_stream()
             stream.accept_waveform(16000, audio.tolist())
             stream.input_finished()
             if extractor.is_ready(stream):
-                label, score = choose_cluster(np.asarray(extractor.compute(stream)), clusters)
-        metrics = prosody(audio, len(text.split()))
+                embedding = np.asarray(extractor.compute(stream))
+        embeddings.append(embedding)
         lines.append({"order": len(lines) + 1, "start": round(start + left, 3), "end": round(start + right, 3),
-                      "text": text, "speaker": label, "speakerSimilarity": score, "characterId": None,
-                      "emotionCandidate": "surprised" if "?!" in text or "!?" in text else None,
-                      "prosody": metrics})
+                      "text": text, "characterId": None, "emotionCandidate": None, "prosody": metrics})
+    for line, (speaker, similarity) in zip(lines, cluster_turns(embeddings)):
+        line.update(speaker=speaker, speakerSimilarity=similarity)
+    for line in lines:
+        speaker = line["speaker"]
+        if speaker is None:
+            continue
+        peers = [other["prosody"]["pitchMedianHz"] for other in lines if other is not line and
+                 other.get("speaker") == speaker and other["prosody"]["pitchMedianHz"] is not None]
+        pitch = line["prosody"]["pitchMedianHz"]
+        if len(peers) >= 2 and pitch and pitch > 1.18 * np.median(peers) and ("?!" in line["text"] or "!?" in line["text"]):
+            line["emotionCandidate"] = "surprised"
     return lines
 
 
@@ -293,9 +325,14 @@ def analyze(args):
     background = audio - speech[:, None]
     music, effects = split_background(background)
     speech16 = np.ascontiguousarray(resample_poly(speech, 1, 3), dtype=np.float32)
-    print("Türkçe replikler çözümleniyor…", flush=True)
-    segments = infer_with_fallback("transcription", args.device, stages,
-                                   lambda device: transcribe(speech16, model, device))
+    print("Replikler kaynak dilinde çözümleniyor…", flush=True)
+    language = args.language or manifest.get("sourceLanguage", "auto")
+    if language not in {"auto", "tr", "en"}:
+        raise ValueError("Desteklenmeyen kaynak dil.")
+    asr16 = speech16 if args.asr_audio == "isolated" else np.ascontiguousarray(
+        resample_poly(audio.mean(axis=1), 1, 3), dtype=np.float32)
+    segments, detected_language, probability = infer_with_fallback("transcription", args.device, stages,
+                                   lambda device: transcribe(asr16, model, device, language))
     lines = timeline(segments, speech16, start, end, speaker_model)
     with tempfile.TemporaryDirectory(prefix=".pilot-", dir=result.parent) as directory:
         staging = Path(directory) / "result"
@@ -304,7 +341,8 @@ def analyze(args):
             for name, samples in (("speech", speech), ("music-estimate", music), ("effects-residual", effects)):
                 save_pcm16_wav(staging / f"{name}.wav", samples)
         publish(staging / "analysis.json", {"schemaVersion": 1, "pilot": PILOT, "start": start, "end": end,
-                "language": "tr", "stages": stages, "speakerDevice": "cpu",
+                "language": detected_language, "languageProbability": probability, "asrAudio": args.asr_audio,
+                "stages": stages, "speakerDevice": "cpu",
                 "backgroundMethod": "harmonic estimate and residual",
                 "stemsSaved": args.save_stems, "scenes": scenes, "lines": lines})
         staging.rename(result)
@@ -315,6 +353,8 @@ def main():
     parser.add_argument("manifest", type=Path)
     parser.add_argument("--asr-model", required=True, type=Path)
     parser.add_argument("--speaker-model", required=True, type=Path)
+    parser.add_argument("--language", choices=("auto", "tr", "en"))
+    parser.add_argument("--asr-audio", choices=("original", "isolated"), default="original")
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     parser.add_argument("--save-stems", action="store_true", help="Write local WAV estimates from authorized input.")
     args = parser.parse_args()

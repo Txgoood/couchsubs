@@ -49,16 +49,17 @@ internal sealed class ScaledGameCapture : IDisposable
     private static extern int CreateDirect3D11DeviceFromDXGIDevice(nint dxgi, out nint device);
 
     public ScaledGameCapture(Rectangle bounds, int width, int height)
+        : this(ResolveMonitor(bounds), false, width, height) { }
+
+    internal ScaledGameCapture(nint target, bool window, int width, int height)
     {
         if (!GraphicsCaptureSession.IsSupported())
-            throw new InvalidOperationException("Windows bu akıcı görüntü yakalama yöntemini desteklemiyor.");
+            throw new InvalidOperationException("Windows bu görüntü yakalama yöntemini desteklemiyor.");
         this.width = width;
         this.height = height;
-        var rect = new MonitorRect { Left = bounds.Left, Top = bounds.Top, Right = bounds.Right, Bottom = bounds.Bottom };
-        var monitor = MonitorFromRect(rect, 0);
-        if (monitor == 0) throw new InvalidOperationException("Seçilen ekran bulunamadı.");
         var interop = GraphicsCaptureItem.As<IGraphicsCaptureItemInterop>();
-        var pointer = interop.CreateForMonitor(monitor, new Guid("79C3F95B-31F7-4EC2-A464-632EF5D30760"));
+        var iid = new Guid("79C3F95B-31F7-4EC2-A464-632EF5D30760");
+        var pointer = window ? interop.CreateForWindow(target, iid) : interop.CreateForMonitor(target, iid);
         try { item = MarshalInterface<GraphicsCaptureItem>.FromAbi(pointer); }
         finally { Marshal.Release(pointer); }
         var size = item.Size;
@@ -98,6 +99,13 @@ internal sealed class ScaledGameCapture : IDisposable
         }
     }
 
+    private static nint ResolveMonitor(Rectangle bounds)
+    {
+        var rect = new MonitorRect { Left = bounds.Left, Top = bounds.Top, Right = bounds.Right, Bottom = bounds.Bottom };
+        var monitor = MonitorFromRect(rect, 0);
+        return monitor != 0 ? monitor : throw new InvalidOperationException("Seçilen ekran bulunamadı.");
+    }
+
     private static IDirect3DDevice MakeDevice()
     {
         const uint hardware = 1, bgra = 0x20, sdkVersion = 7;
@@ -118,11 +126,14 @@ internal sealed class ScaledGameCapture : IDisposable
         finally { Marshal.Release(native); }
     }
 
-    public async Task<bool> CopyToAsync(byte[] destination, CancellationToken cancellation)
+    public async Task<bool> CopyToAsync(byte[] destination, CancellationToken cancellation) =>
+        await CopyTimedAsync(destination, cancellation).ConfigureAwait(false) is not null;
+
+    internal async Task<TimeSpan?> CopyTimedAsync(byte[] destination, CancellationToken cancellation)
     {
         if (closed) throw new InvalidOperationException("Akıcı görüntü kapatıldı. Ekran bağlantısı kesildi.");
         using var first = pool.TryGetNextFrame();
-        if (first is null) return false;
+        if (first is null) return null;
         using var newer = pool.TryGetNextFrame();
         var frame = newer ?? first;
         if (frame.ContentSize.Width != sourceWidth || frame.ContentSize.Height != sourceHeight)
@@ -130,7 +141,7 @@ internal sealed class ScaledGameCapture : IDisposable
         using var image = await SoftwareBitmap.CreateCopyFromSurfaceAsync(frame.Surface).AsTask(cancellation).ConfigureAwait(false);
         image.CopyToBuffer(source.AsBuffer());
         Resize(destination);
-        return true;
+        return frame.SystemRelativeTime;
     }
 
     private unsafe void Resize(byte[] destination)

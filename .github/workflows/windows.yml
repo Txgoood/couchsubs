@@ -2,7 +2,7 @@
 # Windows uygulaması: yerel DLL'i (libchiaki + FFmpeg) MSYS2 ile derler, .NET testlerini koşar,
 # uygulamayı tek klasör olarak yayınlar.
 name: windows
-# Paired Windows v0.3.48 (Build #198) + webOS v0.9.76 (Build #198).
+# Paired Windows v0.3.49 (Build #199) + webOS v0.9.77 (Build #199).
 
 on:
   push:

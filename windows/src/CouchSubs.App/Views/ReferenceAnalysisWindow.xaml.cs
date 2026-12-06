@@ -111,6 +111,7 @@ public partial class ReferenceAnalysisWindow : Window
             };
             foreach (var argument in new[] { "-X", "utf8", Path.Combine(AppContext.BaseDirectory, "reference-analysis", "ReferenceAnalysisWorker.py"),
                          manifest, "--asr-model", model, "--speaker-model", SherpaSpeakerService.ModelPath,
+                         "--language", (string)((ComboBoxItem)SourceLanguage.SelectedItem).Tag,
                          "--device", Cuda.IsChecked == true ? "cuda" : "cpu" })
                 start.ArgumentList.Add(argument);
             if (Stems.IsChecked == true) start.ArgumentList.Add("--save-stems");
@@ -179,8 +180,10 @@ public partial class ReferenceAnalysisWindow : Window
         var index = Lines.SelectedIndex;
         Lines.ItemsSource = result!.Lines.Select(line =>
         {
-            var key = line.Speaker ?? $"line-{line.Order}";
-            var character = assignments.TryGetValue(key, out var id) ? names[id] : SuggestCharacter(line.Text);
+            var key = $"line-{line.Order}";
+            var character = assignments.TryGetValue(key, out var id) ? names[id] :
+                line.Speaker is { } previous && assignments.TryGetValue(previous, out var prior)
+                    ? $"{names[prior]}?" : SuggestCharacter(line.Text);
             var delivery = line.EmotionCandidate == "surprised" ? "Şaşkınlık?" : line.Prosody.ToneCandidate switch
             {
                 "animated" => "Canlı?", "restrained" => "Ölçülü?", _ => "",

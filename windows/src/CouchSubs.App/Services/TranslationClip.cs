@@ -10,10 +10,10 @@ namespace CouchSubs.App.Services;
 
 internal sealed class TranslationClip
 {
-    private const int Fps = 5;
+    internal const int Fps = 5;
     private const int Seconds = 20;
-    private const int Width = 1280;
-    private const int Height = 720;
+    internal const int Width = 1280;
+    internal const int Height = 720;
     private const int MaxEntries = 200;
     private static long Now => Environment.TickCount64;
     private readonly object gate = new();
@@ -118,7 +118,7 @@ internal sealed class TranslationClip
         }).ConfigureAwait(false);
     }
 
-    private static byte[] Encode(Frame frame)
+    internal static byte[] Encode(Frame frame)
     {
         var source = BitmapSource.Create(frame.Width, frame.Height, 96, 96,
             PixelFormats.Bgr32, null, frame.Pixels, frame.Stride);
@@ -140,7 +140,7 @@ internal sealed class TranslationClip
         return output.ToArray();
     }
 
-    private static void WriteAvi(string path, IReadOnlyList<byte[]> images, byte[]? pcm,
+    internal static void WriteAvi(string path, IReadOnlyList<byte[]> images, byte[]? pcm,
         TranslationClipAudio.PcmFormat? audioFormat)
     {
         using var stream = File.Create(path);
