@@ -205,6 +205,8 @@
                     <StackPanel Visibility="Collapsed">
                         <TextBlock Text="Dublaj" Style="{StaticResource HeadlineText}" Margin="0,0,0,12" />
                         <local:DubbingCard x:Name="Dubbing" />
+                        <Button Content="Smart Dubbing · Referans video" HorizontalAlignment="Left"
+                                Margin="0,12,0,0" Click="OnReferenceVideo" />
                     </StackPanel>
                     <StackPanel Visibility="Collapsed">
                         <TextBlock Text="Ekran ve alan" Style="{StaticResource HeadlineText}" Margin="0,0,0,12" />

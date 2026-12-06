@@ -1,0 +1,31 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<Window x:Class="CouchSubs.App.Views.ReferenceVideoWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Smart Dubbing · Referans video" Width="510" SizeToContent="Height"
+        ResizeMode="NoResize" WindowStartupLocation="CenterOwner">
+    <StackPanel Margin="20">
+        <TextBlock Text="Day Release – Meet Mattia &amp; Kat" FontWeight="SemiBold" />
+        <TextBlock Text="İsteğe bağlı sahne aralığı (saat:dakika:saniye)"
+                   Margin="0,12,0,4" TextWrapping="Wrap" />
+        <UniformGrid Columns="2">
+            <StackPanel Margin="0,0,8,0">
+                <Label Target="{Binding ElementName=StartTime}" Content="Başlangıç" Padding="0,0,0,4" />
+                <TextBox x:Name="StartTime" />
+            </StackPanel>
+            <StackPanel>
+                <Label Target="{Binding ElementName=EndTime}" Content="Bitiş" Padding="0,0,0,4" />
+                <TextBox x:Name="EndTime" />
+            </StackPanel>
+        </UniformGrid>
+        <CheckBox x:Name="Permission" Checked="OnPermissionChanged" Unchecked="OnPermissionChanged" Margin="0,12,0,8">
+            <TextBlock Text="Bu videoyu referans analizi için kullanma iznim var." TextWrapping="Wrap" />
+        </CheckBox>
+        <TextBlock x:Name="Status" TextWrapping="Wrap" Margin="0,4,0,8" AutomationProperties.LiveSetting="Polite" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="Import" Content="Video seç ve kaydet" Click="OnImport" Margin="0,0,8,0"
+                    IsEnabled="False" />
+            <Button Content="Kapat" IsCancel="True" />
+        </StackPanel>
+    </StackPanel>
+</Window>

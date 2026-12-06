@@ -389,6 +389,9 @@ public partial class SettingsWindow : Window
         Close();
     }
 
+    private void OnReferenceVideo(object sender, RoutedEventArgs e) =>
+        new ReferenceVideoWindow { Owner = this }.ShowDialog();
+
     private void OnDone(object sender, RoutedEventArgs e) => Close();
 
     private void OnObsCopy(object sender, RoutedEventArgs e)
