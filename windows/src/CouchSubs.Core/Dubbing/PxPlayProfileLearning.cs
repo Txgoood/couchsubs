@@ -18,6 +18,13 @@ public sealed class PxPlayProfileLearning(GtaReferenceSpeakerBank baseline, GtaR
         used.Clear();
     }
 
+    public void ResetCharacter(string name)
+    {
+        pending.Remove(name);
+        shortPending.Remove(name);
+        // Retain used IDs so replaying the same utterance cannot enroll again.
+    }
+
     // Short windows cannot provide reliable independent half embeddings. Require more
     // distinct named turns and stronger cross-turn agreement; never use them for matching
     // before promotion, and never let them update an established profile.

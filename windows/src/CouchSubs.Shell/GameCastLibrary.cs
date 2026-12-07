@@ -59,7 +59,8 @@ public static class GameCastLibrary
         var cast = backup.Cast;
         if (cast.Assignments is null || cast.Groups is null ||
             cast.SuggestedNames is null || cast.Aliases is null || cast.RemovedNames is null ||
-            cast.AddedAt is null || cast.LastSpokenAt is null ||
+            cast.AddedAt is null || cast.LastSpokenAt is null || cast.LockedVoices is null ||
+            cast.LockedVoices.Any(name => !ValidName(name) || !cast.Assignments.ContainsKey(name)) ||
             cast.Aliases.Any(pair => !ValidName(pair.Key) || !ValidName(pair.Value) ||
                 cast.Assignments.ContainsKey(pair.Key) ||
                 !(cast.Assignments.ContainsKey(pair.Value) || cast.RemovedNames.Contains(pair.Value))) ||

@@ -340,6 +340,12 @@ internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
                     ReportProfileIssue(state.ProfileIssue);
                     if (edit)
                     {
+                        using var editReply = JsonDocument.Parse(response);
+                        if (editReply.RootElement.TryGetProperty("resetCharacter", out var resetName) &&
+                            editReply.RootElement.TryGetProperty("resetSaved", out var resetSaved))
+                            CouchSubs.Core.LiveDiagnostics.Record("speaker.enrollment",
+                                source: resetSaved.ValueKind == JsonValueKind.True ? "automatic_reset" : "profile_write_failed",
+                                character: resetName.GetString(), samples: 0);
                         lock (gate)
                         {
                             if (token.IsCancellationRequested) break;

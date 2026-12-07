@@ -3,16 +3,17 @@ using System.Text.Json;
 
 namespace CouchSubs.Core.Dubbing;
 
-public sealed record CharacterLearningInfo(long AutomaticCount, long ManualCount, int PendingCount, int Target, float? Quality, string? LastStatus)
+public sealed record CharacterLearningInfo(long AutomaticCount, long ManualCount, int PendingCount, int Target, float? Quality, string? LastStatus, bool Verified = false)
 {
     public int Progress => AutomaticCount > 0 ? 100 : Math.Clamp(PendingCount * 100 / Math.Max(1, Target), 0, 99);
-    public string Status => AutomaticCount > 0 ? "Profil hazır · doğrulanmadı" : PendingCount > 0 ? $"Öğreniyor · %{Progress}" : "Bekliyor";
-    public string Color => AutomaticCount > 0 ? "#FF60A5FA" : PendingCount > 0 ? "#FFF59E0B" : "#FF94A3B8";
+    public string Status => AutomaticCount > 0 ? (Verified ? "Doğrulandı" : "Profil hazır · doğrulanmadı") : PendingCount > 0 ? $"Öğreniyor · %{Progress}" : "Bekliyor";
+    public string Color => AutomaticCount > 0 ? (Verified ? "#FF22C55E" : "#FF60A5FA") : PendingCount > 0 ? "#FFF59E0B" : "#FF94A3B8";
 }
 
 public sealed class CharacterLearningSnapshot
 {
     private readonly Dictionary<string, (long Count, float? Quality)> manual = new(StringComparer.Ordinal);
+    private readonly HashSet<string> verified = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (long Count, float? Quality)> automatic = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (int Count, int Target, string Status)> pending = new(StringComparer.Ordinal);
     public List<LiveDiagnostic> Events { get; } = [];
@@ -23,7 +24,7 @@ public sealed class CharacterLearningSnapshot
         var a = automatic.GetValueOrDefault(key);
         var m = manual.GetValueOrDefault(key);
         var p = pending.GetValueOrDefault(key);
-        return new(a.Count, m.Count, p.Count, p.Target == 0 ? 5 : p.Target, a.Count > 0 ? a.Quality : m.Quality, p.Status);
+        return new(a.Count, m.Count, p.Count, p.Target == 0 ? 5 : p.Target, a.Count > 0 ? a.Quality : m.Quality, p.Status, a.Count > 0 && verified.Contains(key));
     }
 
     public static CharacterLearningSnapshot Read(string referencePath, string logPath)
@@ -52,6 +53,7 @@ public sealed class CharacterLearningSnapshot
                     !item.Value.TryGetProperty("Count", out var count) || !count.TryGetInt64(out var n) || n <= 0) continue;
                 float? quality = n > 1 && item.Value.TryGetProperty("Quality", out var q) && q.TryGetSingle(out var v) && v is >= 0 and <= 1 ? v : null;
                 target[item.Name] = (n, quality);
+                if (ReferenceEquals(target, automatic) && item.Value.TryGetProperty("IndependentlyVerified", out var confirmed) && confirmed.ValueKind == JsonValueKind.True) verified.Add(item.Name);
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or KeyNotFoundException)
@@ -81,7 +83,7 @@ public sealed class CharacterLearningSnapshot
                     target = status.StartsWith("short_", StringComparison.Ordinal) ? 5 : 3;
                     count = (int)Math.Clamp(item.Samples ?? 0, 0, target);
                 }
-                else if (status is "promoted" or "short_promoted" or "profile_guard" or "profile_write_failed") count = 0;
+                else if (status is "promoted" or "short_promoted" or "profile_guard" or "profile_write_failed" or "automatic_reset") count = 0;
                 pending[key] = (count, target, status);
                 Events.Add(item);
                 if (Events.Count > 500) Events.RemoveAt(0);

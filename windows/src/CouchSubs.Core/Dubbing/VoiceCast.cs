@@ -65,6 +65,14 @@ public sealed class VoiceCast
 {
     /// <summary>Adın büyük harfli biçimi → ses. Ayarlardan değiştirilebilir.</summary>
     public Dictionary<string, DubbingVoice> Assignments { get; init; } = new(StringComparer.Ordinal);
+    public HashSet<string> LockedVoices { get; init; } = new(StringComparer.Ordinal);
+    public bool IsVoiceLocked(string name) => LockedVoices.Contains(SpeakerKey(name));
+    public void SetVoiceLocked(string name, bool locked)
+    {
+        var key = SpeakerKey(name);
+        if (locked && Assignments.ContainsKey(key)) LockedVoices.Add(key);
+        else LockedVoices.Remove(key);
+    }
     /// <summary>Karakterin düzenleme grubu; modelin sesini değiştirmez, kullanıcı isterse ayarlar.</summary>
     public Dictionary<string, CharacterGroup> Groups { get; init; } = new(StringComparer.Ordinal);
     /// <summary>Unconfirmed names heard in dialogue (NOT a mapping to whoever is speaking).</summary>
@@ -275,6 +283,7 @@ public sealed class VoiceCast
         var to = SpeakerKey(target);
         if (from == to || !Assignments.ContainsKey(to) || !Assignments.Remove(from))
             throw new InvalidOperationException("İki farklı kayıtlı karakter seç.");
+        LockedVoices.Remove(from);
         Groups.Remove(from);
         SuggestedNames.Remove(from);
         AddedAt.Remove(from);
@@ -357,6 +366,7 @@ public sealed class VoiceCast
             throw new InvalidOperationException("Bu karakter adı zaten kayıtlı; yanlışlıkla iki sesi birleştirmemek için önce kontrol et.");
         Assignments.Remove(oldKey);
         Assignments[newKey] = voice;
+        if (LockedVoices.Remove(oldKey)) LockedVoices.Add(newKey);
         Aliases.Remove(newKey);
         RemovedNames.Remove(newKey);
         RedirectAliases(oldKey, newKey);
@@ -402,6 +412,7 @@ public sealed class VoiceCast
     public void ReassignAutomatically(string name)
     {
         var key = SpeakerKey(name);
+        if (LockedVoices.Contains(key)) return;
         Assignments.Remove(key);
         if (ReserveGtaLeadVoices && key == "JASON") Assignments.Remove("JASON DUVAL");
         if (ReserveGtaLeadVoices && key == "LUCIA") Assignments.Remove("LUCIA CAMINOS");
@@ -416,12 +427,14 @@ public sealed class VoiceCast
         SuggestedNames.Remove(key);
         AddedAt.Remove(key);
         LastSpokenAt.Remove(key);
+        LockedVoices.Remove(key);
         RemovedNames.Add(key);
     }
 
     public VoiceCast Copy(bool? reserveGtaLeadVoices = null) => new()
     {
         Assignments = new Dictionary<string, DubbingVoice>(Assignments, StringComparer.Ordinal),
+        LockedVoices = new(LockedVoices, StringComparer.Ordinal),
         Groups = new Dictionary<string, CharacterGroup>(Groups, StringComparer.Ordinal),
         SuggestedNames = new Dictionary<string, int>(SuggestedNames, StringComparer.OrdinalIgnoreCase),
         Aliases = new(Aliases, StringComparer.Ordinal),

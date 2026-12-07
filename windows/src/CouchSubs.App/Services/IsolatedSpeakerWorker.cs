@@ -175,8 +175,18 @@ internal static class IsolatedSpeakerWorker
                     count = 0;
                     if (external && GtaReferenceSpeakerBank.AppliesTo(activeGame))
                     {
-                        learning.Reset();
-                        if (learned.Forget(packet.ForgetSpeaker)) SaveLearned(forget: true);
+                        var key = GtaCharacterCatalog.MatchSpeaker(packet.ForgetSpeaker);
+                        if (key is not null)
+                        {
+                            learning.ResetCharacter(key);
+                            var removed = learned.Forget(key);
+                            var savedReset = !removed || SaveLearned(forget: true);
+                            if (!savedReset) profileIssues.Add("profile_write_failed");
+                            Reply(new { protocol = 1, ready = true, modelLoaded = true,
+                                resetCharacter = key, resetSaved = savedReset, profileIssues });
+                            profileIssues.Clear();
+                            continue;
+                        }
                     }
                     if (registry.Forget(packet.ForgetSpeaker) && memoryWritable)
                         memory.Save(activeGame, registry, preservePrevious: false);
@@ -282,6 +292,15 @@ internal static class IsolatedSpeakerWorker
                         if (external && gta && learnedModel is not null && windowLabel is { } label &&
                             attempted.Count < 16384 && attempted.Add((label, windowUtterance)))
                         {
+                            // A separate long labelled turn must match the already saved automatic bank.
+                            // Do not enroll this verification turn or verify on a short repeated window.
+                            if (!shortEnrollment && learned.Get(label) is { IndependentlyVerified: false } &&
+                                learned.VerifyIndependent(label, vector, references))
+                            {
+                                if (!SaveLearned()) profileIssues.Add("profile_write_failed");
+                            }
+                            else
+                            {
                             // Compare actual halves independently using the warmed fixed-size graph.
                             var half = count / 2;
                             float[] EmbedHalf(int offset) => extractor.Extract(
@@ -299,6 +318,7 @@ internal static class IsolatedSpeakerWorker
                             {
                                 if (SaveLearned()) learnedSamples = learned.Get(label)?.Count;
                                 else enrollmentStatus = "profile_write_failed";
+                            }
                             }
                         }
                         if (external && windowLabel is not null && result?.Name != windowLabel)

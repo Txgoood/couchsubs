@@ -69,11 +69,12 @@ public partial class GtaCharacterCatalogWindow : Window
                  cast.Assignments.TryGetValue(GtaCharacterCatalog.VoiceKey(character), out var voice) ? $" · {voice}" : ""));
         }).ToArray();
         var ready = all.Count(row => row.Progress == 100);
+        var verified = all.Count(row => snapshot.For(GtaCharacterCatalog.VoiceKey(row.Character)).Verified);
         var learning = all.Count(row => row.Progress is > 0 and < 100);
-        Summary.Text = $"Toplam {all.Length} · Otomatik profil {ready} · Öğreniyor {learning} · Bekliyor {all.Length - ready - learning}" +
+        Summary.Text = $"Toplam {all.Length} · Otomatik profil {ready} · Doğrulandı {verified} · Öğreniyor {learning} · Bekliyor {all.Length - ready - learning}" +
             (snapshot.ReadError ? " · Bazı kayıtlar okunamadı" : "");
         var results = all.Where(row => (query.Length == 0 || row.Character.Matches(query)) &&
-            (LearningFilter.SelectedIndex switch { 1 => row.Progress is > 0 and < 100, 2 => row.Progress == 100, 3 => row.Progress == 0, _ => true }));
+            (LearningFilter.SelectedIndex switch { 1 => row.Progress is > 0 and < 100, 2 => row.Progress == 100, 3 => row.Progress == 0, 4 => snapshot.For(GtaCharacterCatalog.VoiceKey(row.Character)).Verified, _ => true }));
         if (SortProgress?.IsChecked == true) results = results.OrderByDescending(row => row.Progress);
         var rows = results.ToArray();
         ResultCount.Text = $"{rows.Length} / {catalog.Characters.Count} kayıt";
@@ -108,7 +109,25 @@ public partial class GtaCharacterCatalogWindow : Window
         VoicePicker.IsEnabled = key is not null && cast?.UsesGtaCatalog == true;
         VoicePicker.SelectedItem = key is not null && cast?.UsesGtaCatalog == true && cast.Assignments.TryGetValue(key, out var voice) ? voice : null;
         ListenVoice.IsEnabled = VoicePicker.SelectedItem is DubbingVoice;
+        VoiceLock.IsEnabled = ListenVoice.IsEnabled;
+        VoiceLock.IsChecked = key is not null && cast?.IsVoiceLocked(key) == true;
+        ResetAutomatic.IsEnabled = key is not null && cast?.UsesGtaCatalog == true;
         updatingVoice = false;
+    }
+
+    private void OnLockChanged(object sender, RoutedEventArgs e)
+    {
+        if (updatingVoice || busy || controller?.Settings.Dubbing.Cast.UsesGtaCatalog != true || SelectedCharacter is not { } character) return;
+        controller.SetCharacterVoiceLocked(GtaCharacterCatalog.VoiceKey(character), VoiceLock.IsChecked == true);
+    }
+
+    private void OnResetAutomatic(object sender, RoutedEventArgs e)
+    {
+        if (busy || controller is null || SelectedCharacter is not { } character) return;
+        if (MessageBox.Show(this, $"{character.Name}: yalnız otomatik öğrenme sıfırlansın mı? Türkçe ses ve manuel referanslar korunur.", Title, MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        var queued = controller.ResetAutomaticCharacterProfile(GtaCharacterCatalog.VoiceKey(character));
+        MessageBox.Show(this, queued ? "Sıfırlama isteği ses işçisine gönderildi. İşçi çalışınca kayıt güncellenecek." : "GTA VI ses işçisi kullanılamıyor.", Title);
+        RefreshData();
     }
 
     private void OnVoiceChanged(object sender, SelectionChangedEventArgs e)

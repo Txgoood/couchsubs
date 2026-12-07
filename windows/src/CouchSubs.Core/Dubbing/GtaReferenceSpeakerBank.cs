@@ -11,6 +11,7 @@ public sealed class GtaReferenceSpeakerBank
     public sealed record Profile(float[] Anchor, float[] Vector, long Count, float Quality)
     {
         public float[][] References { get; init; } = [];
+        public bool IndependentlyVerified { get; init; }
     }
     public const int MaxReferences = 12;
     public const int MaxFileBytes = 12_000_000;
@@ -105,7 +106,7 @@ public sealed class GtaReferenceSpeakerBank
             var merged = SelectReferences(existing.References.Concat(input), combined);
             profiles[key] = new Profile(combined, combined, total,
                 Math.Min(Math.Min(existing.Count > 1 ? existing.Quality : 1f, count > 1 ? quality : 1f), agreement))
-            { References = merged };
+            { References = merged, IndependentlyVerified = existing.IndependentlyVerified };
         }
         else profiles[key] = new Profile(average, average, count, quality)
         { References = SelectReferences(input, average) };
@@ -121,6 +122,21 @@ public sealed class GtaReferenceSpeakerBank
             if (selected.All(prior => Similarity(prior, sample) < 0.995f)) selected.Add(sample);
         }
         return selected.Count == 0 ? [center] : selected.ToArray();
+    }
+
+    // Only an existing automatic bank can be verified, using an independent labelled
+    // turn scored against the bank before the turn is enrolled.
+    public bool VerifyIndependent(string name, float[] vector, GtaReferenceSpeakerBank baseline)
+    {
+        if (GtaCharacterCatalog.MatchSpeaker(name) != name ||
+            !profiles.TryGetValue(name, out var profile) || profile.IndependentlyVerified ||
+            Normalize(vector) is not { } normalized ||
+            Match(normalized)?.Name != name ||
+            baseline.Match(normalized, supplemental: this)?.Name != name ||
+            baseline.Conflicts(name, normalized, 0.82f) || Conflicts(name, normalized, 0.82f))
+            return false;
+        profiles[name] = profile with { IndependentlyVerified = true };
+        return true;
     }
 
     public bool Forget(string name) =>

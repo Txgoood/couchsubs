@@ -2449,6 +2449,21 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
         Settings = settings with { Dubbing = GameCastLibrary.SaveCurrent(settings.Dubbing with { Cast = cast }) };
     }
 
+    public void SetCharacterVoiceLocked(string name, bool locked)
+    {
+        var cast = ActiveVoiceCast(settings.Dubbing);
+        cast.SetVoiceLocked(name, locked);
+        Settings = settings with { Dubbing = GameCastLibrary.SaveCurrent(settings.Dubbing with { Cast = cast }) };
+    }
+
+    public bool ResetAutomaticCharacterProfile(string name)
+    {
+        if (!GtaReferenceSpeakerBank.AppliesTo(settings.Dubbing.ActiveGame) || services.SpeakerDetector is null ||
+            GtaCharacterCatalog.MatchSpeaker(name) is not { } key) return false;
+        services.SpeakerDetector.ForgetSpeaker(key);
+        return true;
+    }
+
     public void ReassignCharacterVoice(string name)
     {
         var cast = ActiveVoiceCast(settings.Dubbing);

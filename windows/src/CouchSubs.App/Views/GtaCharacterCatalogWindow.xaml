@@ -30,6 +30,7 @@
                     <ComboBoxItem Content="Öğreniyor" />
                     <ComboBoxItem Content="Otomatik profil hazır" />
                     <ComboBoxItem Content="Henüz öğrenilmedi" />
+                    <ComboBoxItem Content="Doğrulananlar" />
                 </ComboBox>
                 <CheckBox x:Name="SortProgress" Content="Öğrenme sırasına göre" Margin="12,4,0,0" Checked="OnSort" Unchecked="OnSort" />
                 <Button Content="Yenile" Margin="12,0,0,0" Click="OnRefresh" />
@@ -67,6 +68,8 @@
                 <WrapPanel Margin="0,8,0,0">
                     <ComboBox x:Name="VoicePicker" Width="130" SelectionChanged="OnVoiceChanged" />
                     <Button x:Name="ListenVoice" Content="Türkçe sesi dinle" Margin="6,0,0,0" Click="OnListenVoice" />
+                    <CheckBox x:Name="VoiceLock" Content="Türkçe sesi kilitle" Margin="6,4,0,0" Checked="OnLockChanged" Unchecked="OnLockChanged" />
+                    <Button x:Name="ResetAutomatic" Content="Otomatik öğrenmeyi sıfırla" Margin="6,0,0,0" Click="OnResetAutomatic" />
                 </WrapPanel>
                 <TextBlock Text="Son öğrenme olayları (yerel günlük)" FontWeight="SemiBold" Margin="0,12,0,4" />
                 <TextBlock x:Name="LearningLog" TextWrapping="Wrap" />
