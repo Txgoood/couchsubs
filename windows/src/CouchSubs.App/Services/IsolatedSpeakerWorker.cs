@@ -216,7 +216,8 @@ internal static class IsolatedSpeakerWorker
                 if (ended)
                 {
                     var boundary = labelChanged ? packet.Label is null ? "cue_lost" : "speaker_changed" : "vad_gap";
-                    if (external && PxPlayEnrollmentWindow.CanMatchShortLine(count))
+                    if (external && (PxPlayEnrollmentWindow.CanMatchShortLine(count) ||
+                        PxPlayEnrollmentWindow.CanCollectShort(count, windowLabel)))
                         Evaluate(complete: false, boundary);
                     else if (external && windowLabel is not null && count > 0)
                     {
@@ -274,7 +275,8 @@ internal static class IsolatedSpeakerWorker
                         var before = registry.Count;
                         var revision = references.Revision;
                         var gta = GtaReferenceSpeakerBank.AppliesTo(activeGame);
-                        var result = gta ? references.Match(vector, allowRefinement: !external,
+                        var shortEnrollment = external && PxPlayEnrollmentWindow.CanCollectShort(count, windowLabel);
+                        var result = gta && !shortEnrollment ? references.Match(vector, allowRefinement: !external,
                             Environment.TickCount64, supplemental: external ? learned : null,
                             observe: (status, first, second) => (matchStatus, best, runnerUp) = (status, first, second)) : null;
                         if (external && gta && learnedModel is not null && windowLabel is { } label &&
@@ -284,8 +286,12 @@ internal static class IsolatedSpeakerWorker
                             var half = count / 2;
                             float[] EmbedHalf(int offset) => extractor.Extract(
                                 PxPlayEnrollmentWindow.Repeat(samples.AsSpan(offset, half), samples.Length));
-                            var accepted = learning.Observe(label, windowUtterance, vector, EmbedHalf(0), EmbedHalf(half),
-                                out var decision, out var acceptedSamples);
+                            string decision;
+                            int acceptedSamples;
+                            var accepted = shortEnrollment
+                                ? learning.ObserveShort(label, windowUtterance, vector, out decision, out acceptedSamples)
+                                : learning.Observe(label, windowUtterance, vector, EmbedHalf(0), EmbedHalf(half),
+                                    out decision, out acceptedSamples);
                             enrollmentStatus = decision;
                             pendingSamples = acceptedSamples;
                             learnedCharacter = label;

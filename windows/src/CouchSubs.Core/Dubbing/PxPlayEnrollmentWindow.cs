@@ -5,6 +5,10 @@ namespace CouchSubs.Core.Dubbing;
 public static class PxPlayEnrollmentWindow
 {
     public const int MinimumSamples = 19200;
+    public const int MinimumShortEnrollmentSamples = 12800;
+
+    public static bool CanCollectShort(int samples, string? label) =>
+        label is not null && samples >= MinimumShortEnrollmentSamples && samples < MinimumSamples;
 
     public static bool CanMatchShortLine(int samples) => samples >= MinimumSamples;
 

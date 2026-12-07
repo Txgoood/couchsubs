@@ -92,6 +92,45 @@ public sealed class PxPlayProfileLearningTests
         Assert.Equal("JASON", baseline.Match(voice, supplemental: learned)?.Name);
     }
 
+    [Fact]
+    public void ShortTurnsNeedFiveIndependentCoherentNamedSamples()
+    {
+        var baseline = new GtaReferenceSpeakerBank();
+        var learned = new GtaReferenceSpeakerBank();
+        var learning = new PxPlayProfileLearning(baseline, learned);
+        Assert.False(PxPlayEnrollmentWindow.CanCollectShort(12799, "JASON"));
+        Assert.True(PxPlayEnrollmentWindow.CanCollectShort(12800, "JASON"));
+        Assert.False(PxPlayEnrollmentWindow.CanCollectShort(19200, "JASON"));
+        Assert.False(PxPlayEnrollmentWindow.CanCollectShort(15000, null));
+        for (var id = 1; id <= 5; id++)
+        {
+            Assert.Equal(id == 5, learning.ObserveShort("JASON", id, Voice(0, id * .02f), out _, out _));
+            Assert.False(learning.ObserveShort("JASON", id, Voice(0), out _, out _));
+            if (id < 5) Assert.Null(baseline.Match(Voice(0), supplemental: learned));
+        }
+        Assert.Equal(5, learned.Get("JASON")?.Count);
+        Assert.Equal("JASON", baseline.Match(Voice(0), supplemental: learned)?.Name);
+        Assert.False(learning.ObserveShort("JASON", 6, Voice(0), out _, out _));
+    }
+
+    [Fact]
+    public void ShortTurnsRejectConflictAndResetInconsistentBatch()
+    {
+        var baseline = new GtaReferenceSpeakerBank();
+        var learned = new GtaReferenceSpeakerBank();
+        var learning = new PxPlayProfileLearning(baseline, learned);
+        Assert.True(baseline.Add("LUCIA", Voice(8), 1, 1));
+        Assert.False(learning.ObserveShort("JASON", 1, Voice(8), out _, out _));
+        Assert.False(learning.ObserveShort("JASON", 2, Voice(0), out _, out _));
+        Assert.False(learning.ObserveShort("JASON", 3, Voice(4), out var status, out var count));
+        Assert.Equal("short_pending_reset", status);
+        Assert.Equal(1, count);
+        learning.Reset();
+        Assert.False(learning.ObserveShort("JASON", 4, Voice(4), out _, out count));
+        Assert.Equal(1, count);
+        Assert.Null(learned.Get("JASON"));
+    }
+
     private static float[] Voice(int index, float variation = 0)
     {
         var vector = new float[16];

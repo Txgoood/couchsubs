@@ -5,13 +5,58 @@ public sealed class PxPlayProfileLearning(GtaReferenceSpeakerBank baseline, GtaR
 {
     private const int RequiredUtterances = 3;
     private const float Agreement = 0.80f;
+    private const int RequiredShortUtterances = 5;
+    private const float ShortAgreement = 0.92f;
+    private readonly Dictionary<string, List<float[]>> shortPending = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<float[]>> pending = new(StringComparer.Ordinal);
     private readonly HashSet<(string Name, int Utterance)> used = [];
 
     public void Reset()
     {
         pending.Clear();
+        shortPending.Clear();
         used.Clear();
+    }
+
+    // Short windows cannot provide reliable independent half embeddings. Require more
+    // distinct named turns and stronger cross-turn agreement; never use them for matching
+    // before promotion, and never let them update an established profile.
+    public bool ObserveShort(string name, int utterance, float[] vector, out string status, out int acceptedSamples)
+    {
+        acceptedSamples = 0;
+        status = "invalid_short_label_or_embedding";
+        if (GtaCharacterCatalog.MatchSpeaker(name) != name ||
+            GtaReferenceSpeakerBank.Normalize(vector) is not { } normalized)
+            return false;
+        status = "short_existing_or_conflicting_profile";
+        if (baseline.Get(name) is not null || learned.Get(name) is not null ||
+            baseline.Conflicts(name, normalized, 0.82f) || learned.Conflicts(name, normalized, 0.82f))
+            return false;
+        status = "duplicate_utterance";
+        if (used.Count >= 16384 || !used.Add((name, utterance))) return false;
+        if (!shortPending.TryGetValue(name, out var batch)) shortPending[name] = batch = [];
+        if (batch.Any(sample => GtaReferenceSpeakerBank.Similarity(sample, normalized) < ShortAgreement))
+        {
+            batch.Clear();
+            status = "short_pending_reset";
+        }
+        else status = "short_pending";
+        batch.Add(normalized);
+        acceptedSamples = batch.Count;
+        if (batch.Count < RequiredShortUtterances) return false;
+        // Recheck all candidates against profiles that may have appeared since collection.
+        if (batch.Any(sample => baseline.Conflicts(name, sample, 0.82f) ||
+            learned.Conflicts(name, sample, 0.82f)))
+        {
+            shortPending.Remove(name);
+            status = "short_conflicting_profile";
+            return false;
+        }
+        var added = learned.AddReferences(name, batch, batch.Count, ShortAgreement);
+        shortPending.Remove(name);
+        pending.Remove(name);
+        status = added ? "short_promoted" : "profile_guard";
+        return added;
     }
 
     public bool Observe(string name, int utterance, float[] vector, float[] firstHalf, float[] secondHalf) =>
@@ -53,6 +98,7 @@ public sealed class PxPlayProfileLearning(GtaReferenceSpeakerBank baseline, GtaR
         if (batch.Count < RequiredUtterances) return false;
         var added = learned.AddReferences(name, batch, batch.Count, Agreement);
         pending.Remove(name);
+        if (added) shortPending.Remove(name);
         status = added ? "promoted" : "profile_guard";
         return added;
     }
