@@ -4,10 +4,10 @@
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>0.3.55</Version>
-    <AssemblyVersion>0.3.55.205</AssemblyVersion>
-    <FileVersion>0.3.55.205</FileVersion>
-    <InformationalVersion>0.3.55-character-center-completion.205</InformationalVersion>
+    <Version>0.3.56</Version>
+    <AssemblyVersion>0.3.56.206</AssemblyVersion>
+    <FileVersion>0.3.56.206</FileVersion>
+    <InformationalVersion>0.3.56-acoustic-voice-matching.206</InformationalVersion>
     <Company>Enmera</Company>
     <Product>CouchSubs</Product>
     <Copyright>AGPL-3.0. Uses chiaki-ng (AGPL-3.0).</Copyright>

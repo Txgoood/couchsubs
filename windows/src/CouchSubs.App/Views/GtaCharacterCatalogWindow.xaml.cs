@@ -108,6 +108,7 @@ public partial class GtaCharacterCatalogWindow : Window
         var cast = controller?.Settings.Dubbing.Cast;
         VoicePicker.IsEnabled = key is not null && cast?.UsesGtaCatalog == true;
         VoicePicker.SelectedItem = key is not null && cast?.UsesGtaCatalog == true && cast.Assignments.TryGetValue(key, out var voice) ? voice : null;
+        if (key is not null && cast?.AcousticMatchedVoices.Contains(key) == true) AutomaticStatus.Text += "\nTürkçe ses: akustik eşleştirme";
         ListenVoice.IsEnabled = VoicePicker.SelectedItem is DubbingVoice;
         VoiceLock.IsEnabled = ListenVoice.IsEnabled;
         VoiceLock.IsChecked = key is not null && cast?.IsVoiceLocked(key) == true;

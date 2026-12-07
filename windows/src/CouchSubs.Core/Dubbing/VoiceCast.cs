@@ -66,6 +66,7 @@ public sealed class VoiceCast
     /// <summary>Adın büyük harfli biçimi → ses. Ayarlardan değiştirilebilir.</summary>
     public Dictionary<string, DubbingVoice> Assignments { get; init; } = new(StringComparer.Ordinal);
     public HashSet<string> LockedVoices { get; init; } = new(StringComparer.Ordinal);
+    public HashSet<string> AcousticMatchedVoices { get; init; } = new(StringComparer.Ordinal);
     public bool IsVoiceLocked(string name) => LockedVoices.Contains(SpeakerKey(name));
     public void SetVoiceLocked(string name, bool locked)
     {
@@ -284,6 +285,7 @@ public sealed class VoiceCast
         if (from == to || !Assignments.ContainsKey(to) || !Assignments.Remove(from))
             throw new InvalidOperationException("İki farklı kayıtlı karakter seç.");
         LockedVoices.Remove(from);
+        AcousticMatchedVoices.Remove(from);
         Groups.Remove(from);
         SuggestedNames.Remove(from);
         AddedAt.Remove(from);
@@ -367,6 +369,7 @@ public sealed class VoiceCast
         Assignments.Remove(oldKey);
         Assignments[newKey] = voice;
         if (LockedVoices.Remove(oldKey)) LockedVoices.Add(newKey);
+        if (AcousticMatchedVoices.Remove(oldKey)) AcousticMatchedVoices.Add(newKey);
         Aliases.Remove(newKey);
         RemovedNames.Remove(newKey);
         RedirectAliases(oldKey, newKey);
@@ -383,7 +386,25 @@ public sealed class VoiceCast
         SetGroup(name, group == CharacterGroup.Unknown ? GroupFor(name) : group);
     }
 
-    public void Assign(DubbingVoice voice, string name) => Assignments[SpeakerKey(name)] = voice;
+    public void Assign(DubbingVoice voice, string name)
+    {
+        var key = SpeakerKey(name);
+        Assignments[key] = voice;
+        AcousticMatchedVoices.Remove(key);
+    }
+
+    public bool TryApplyAcousticVoice(string name, DubbingVoice voice)
+    {
+        var key = SpeakerKey(name);
+        if (!UsesGtaCatalog || key is "JASON" or "LUCIA" ||
+            !Assignments.TryGetValue(key, out var previous) || LockedVoices.Contains(key) ||
+            AcousticMatchedVoices.Contains(key) || previous.Gender() != voice.Gender() ||
+            (ReserveGtaLeadVoices && (voice.Reference() == LeadVoice("JASON")!.Value.Reference() ||
+                voice.Reference() == LeadVoice("LUCIA")!.Value.Reference()))) return false;
+        Assignments[key] = voice;
+        AcousticMatchedVoices.Add(key);
+        return true;
+    }
 
     public CharacterGroup GroupFor(string name)
     {
@@ -413,6 +434,7 @@ public sealed class VoiceCast
     {
         var key = SpeakerKey(name);
         if (LockedVoices.Contains(key)) return;
+        AcousticMatchedVoices.Remove(key);
         Assignments.Remove(key);
         if (ReserveGtaLeadVoices && key == "JASON") Assignments.Remove("JASON DUVAL");
         if (ReserveGtaLeadVoices && key == "LUCIA") Assignments.Remove("LUCIA CAMINOS");
@@ -428,6 +450,7 @@ public sealed class VoiceCast
         AddedAt.Remove(key);
         LastSpokenAt.Remove(key);
         LockedVoices.Remove(key);
+        AcousticMatchedVoices.Remove(key);
         RemovedNames.Add(key);
     }
 
@@ -435,6 +458,7 @@ public sealed class VoiceCast
     {
         Assignments = new Dictionary<string, DubbingVoice>(Assignments, StringComparer.Ordinal),
         LockedVoices = new(LockedVoices, StringComparer.Ordinal),
+        AcousticMatchedVoices = new(AcousticMatchedVoices, StringComparer.Ordinal),
         Groups = new Dictionary<string, CharacterGroup>(Groups, StringComparer.Ordinal),
         SuggestedNames = new Dictionary<string, int>(SuggestedNames, StringComparer.OrdinalIgnoreCase),
         Aliases = new(Aliases, StringComparer.Ordinal),

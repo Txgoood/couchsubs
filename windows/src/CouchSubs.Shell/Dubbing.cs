@@ -120,6 +120,7 @@ public interface IAutomaticSpeakerDetector
 {
     bool BuiltInAvailable => true;
     string? ProfileNotice => null;
+    (string Name, float Hz)? TakeAcousticMatch() => null;
     void ConfigureExternalSource(bool enabled) { }
     void ObserveSubtitle(string? speaker, int utterance, long now) { }
     AiPerformanceSnapshot Statistics => default;

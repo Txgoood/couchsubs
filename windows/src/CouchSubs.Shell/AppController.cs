@@ -2446,6 +2446,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
     {
         var cast = ActiveVoiceCast(settings.Dubbing);
         cast.Assign(voice, name);
+        cast.SetVoiceLocked(name, true);
         Settings = settings with { Dubbing = GameCastLibrary.SaveCurrent(settings.Dubbing with { Cast = cast }) };
     }
 
@@ -2519,9 +2520,42 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
         return made;
     }
 
+    private Task<Dictionary<DubbingVoice, float>>? acousticReferenceTask;
+    private void ApplyAcousticSuggestion()
+    {
+        if (settings.Source != GameSource.Pc || !settings.Dubbing.Cast.UsesGtaCatalog ||
+            settings.Dubbing.Engine == DubbingEngine.Fast || services.Dubbing is not { IsInstalled: true } model) return;
+        acousticReferenceTask ??= Task.Run(() =>
+        {
+            var measured = new Dictionary<DubbingVoice, float>();
+            foreach (var voice in DubbingVoices.References)
+            {
+                try
+                {
+                    var audio = SpeechAudio.FromWav(model.VoiceFile(voice));
+                    if (AcousticPitch.Measure(audio.Samples, audio.SampleRate) is float hz) measured[voice] = hz;
+                }
+                catch (Exception) { /* missing or invalid references never change assignments */ }
+            }
+            return measured;
+        });
+        if (!acousticReferenceTask.IsCompletedSuccessfully ||
+            services.SpeakerDetector?.TakeAcousticMatch() is not { } suggestion) return;
+        var cast = ActiveVoiceCast(settings.Dubbing);
+        if (!cast.Assignments.TryGetValue(suggestion.Name, out var previous)) return;
+        var candidates = acousticReferenceTask.Result.Where(pair => pair.Key.Gender() == previous.Gender() &&
+            pair.Key.Reference() != cast.Assignments.GetValueOrDefault("JASON", DubbingVoice.Male1).Reference() &&
+            pair.Key.Reference() != cast.Assignments.GetValueOrDefault("LUCIA", DubbingVoice.Female1).Reference());
+        if (AcousticPitch.Choose(suggestion.Hz, candidates) is not { } voice ||
+            !cast.TryApplyAcousticVoice(suggestion.Name, voice)) return;
+        Settings = settings with { Dubbing = GameCastLibrary.SaveCurrent(settings.Dubbing with { Cast = cast }) };
+        LiveDiagnostics.Record("speaker.acoustic_voice", source: voice.ToString(), score: suggestion.Hz, character: suggestion.Name);
+    }
+
     private void Speak(IReadOnlyList<SpokenLine> lines, Func<bool> canStart)
     {
         if (!settings.Dubbing.Enabled || !DubbingInstalled) return;
+        ApplyAcousticSuggestion();
         // Subtitle labels win. When absent, use only a fresh high-confidence
         // voice embedding result; never invent a real character name.
         var recent = services.SpeakerDetector?.Latest;

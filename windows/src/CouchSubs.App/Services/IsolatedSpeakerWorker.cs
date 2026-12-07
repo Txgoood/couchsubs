@@ -208,6 +208,8 @@ internal static class IsolatedSpeakerWorker
                 SpeakerIdentityResult? identity = null;
                 double? inferenceMs = null;
                 long? learnedSamples = null;
+                float? characterPitch = null;
+                string? pitchCharacter = null;
                 string? learnedCharacter = null, matchStatus = null, enrollmentStatus = null;
                 float? best = null, runnerUp = null;
                 int? pendingSamples = null;
@@ -266,7 +268,7 @@ internal static class IsolatedSpeakerWorker
                 Reply(new { protocol = 1, ready = true, modelLoaded = true, speaker = identity?.Name, confidence = identity?.Confidence,
                     reference = identity?.FromReferenceBank == true, backend = extractor.Backend, inferenceMs,
                     referenceSamples = identity?.ReferenceSamples, learnedSamples, learnedCharacter, matchStatus, best, runnerUp,
-                    enrollmentStatus, pendingSamples, windowMs, windowEnd, profileIssues });
+                    enrollmentStatus, pendingSamples, windowMs, windowEnd, profileIssues, characterPitch, pitchCharacter });
                 profileIssues.Clear();
 
                 void Evaluate(bool complete, string boundary)
@@ -292,6 +294,16 @@ internal static class IsolatedSpeakerWorker
                         if (external && gta && learnedModel is not null && windowLabel is { } label &&
                             attempted.Count < 16384 && attempted.Add((label, windowUtterance)))
                         {
+                            if (!shortEnrollment && learned.Get(label) is { IndependentlyVerified: true } existing &&
+                                result?.Name == label && learned.Match(vector)?.Name == label)
+                            {
+                                if (existing.PitchObservations.Length < 5 &&
+                                    AcousticPitch.Measure(samples.AsSpan(0, count), 16000) is float hz &&
+                                    learned.RecordPitch(label, hz))
+                                    SaveLearned();
+                                characterPitch = AcousticPitch.StableMedian(learned.Get(label)!.PitchObservations);
+                                if (characterPitch is not null) pitchCharacter = label;
+                            }
                             // A separate long labelled turn must match the already saved automatic bank.
                             // Do not enroll this verification turn or verify on a short repeated window.
                             if (!shortEnrollment && learned.Get(label) is { IndependentlyVerified: false } &&

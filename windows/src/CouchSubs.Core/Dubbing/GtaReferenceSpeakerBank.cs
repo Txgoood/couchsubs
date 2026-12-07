@@ -12,6 +12,7 @@ public sealed class GtaReferenceSpeakerBank
     {
         public float[][] References { get; init; } = [];
         public bool IndependentlyVerified { get; init; }
+        public float[] PitchObservations { get; init; } = [];
     }
     public const int MaxReferences = 12;
     public const int MaxFileBytes = 12_000_000;
@@ -56,7 +57,8 @@ public sealed class GtaReferenceSpeakerBank
             bank.profiles.Add(name, profile with
             {
                 Anchor = anchor, Vector = vector,
-                References = references.Select(reference => Normalize(reference)!).ToArray()
+                References = references.Select(reference => Normalize(reference)!).ToArray(),
+                PitchObservations = (profile.PitchObservations ?? []).Where(hz => float.IsFinite(hz) && hz is >= 65 and <= 400).Take(5).ToArray()
             });
         }
         if (upgrade && saved.Version == 2)
@@ -106,7 +108,7 @@ public sealed class GtaReferenceSpeakerBank
             var merged = SelectReferences(existing.References.Concat(input), combined);
             profiles[key] = new Profile(combined, combined, total,
                 Math.Min(Math.Min(existing.Count > 1 ? existing.Quality : 1f, count > 1 ? quality : 1f), agreement))
-            { References = merged, IndependentlyVerified = existing.IndependentlyVerified };
+            { References = merged, IndependentlyVerified = existing.IndependentlyVerified, PitchObservations = existing.PitchObservations };
         }
         else profiles[key] = new Profile(average, average, count, quality)
         { References = SelectReferences(input, average) };
@@ -136,6 +138,14 @@ public sealed class GtaReferenceSpeakerBank
             baseline.Conflicts(name, normalized, 0.82f) || Conflicts(name, normalized, 0.82f))
             return false;
         profiles[name] = profile with { IndependentlyVerified = true };
+        return true;
+    }
+
+    public bool RecordPitch(string name, float hz)
+    {
+        if (!profiles.TryGetValue(name, out var profile) || !profile.IndependentlyVerified ||
+            !float.IsFinite(hz) || hz is < 65 or > 400 || profile.PitchObservations.Length >= 5) return false;
+        profiles[name] = profile with { PitchObservations = [.. profile.PitchObservations, hz] };
         return true;
     }
 

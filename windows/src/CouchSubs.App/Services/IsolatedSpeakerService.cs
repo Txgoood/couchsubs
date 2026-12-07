@@ -17,6 +17,17 @@ namespace CouchSubs.App.Services;
 internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
 {
     private string? profileNotice;
+    private readonly Dictionary<string, float> acousticMatches = new(StringComparer.Ordinal);
+    public (string Name, float Hz)? TakeAcousticMatch()
+    {
+        lock (gate)
+        {
+            if (acousticMatches.Count == 0) return null;
+            var item = acousticMatches.First();
+            acousticMatches.Remove(item.Key);
+            return (item.Key, item.Value);
+        }
+    }
     public string? ProfileNotice => Volatile.Read(ref profileNotice);
 
     private void ReportProfileIssue(string? issue)
@@ -86,6 +97,7 @@ internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
         lock (gate)
         {
             game = selected;
+            acousticMatches.Clear();
             subtitle = default;
             scope++;
             latest = new(null, SpeakerIdentitySource.Uncertain, 0);
@@ -356,6 +368,12 @@ internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
                     }
                     using var document = JsonDocument.Parse(response);
                     var reply = document.RootElement;
+                    if (reply.TryGetProperty("pitchCharacter", out var pc) && pc.ValueKind == JsonValueKind.String &&
+                        reply.TryGetProperty("characterPitch", out var hz) && hz.ValueKind == JsonValueKind.Number && hz.TryGetSingle(out var pitch) &&
+                        GtaCharacterCatalog.MatchSpeaker(pc.GetString() ?? "") is { } key)
+                    {
+                        lock (gate) if (frame.Scope == scope && !token.IsCancellationRequested) acousticMatches[key] = pitch;
+                    }
                     if (reply.TryGetProperty("matchStatus", out var reason) && reason.ValueKind == JsonValueKind.String)
                     {
                         float? ReadScore(string key) => reply.TryGetProperty(key, out var field) &&
