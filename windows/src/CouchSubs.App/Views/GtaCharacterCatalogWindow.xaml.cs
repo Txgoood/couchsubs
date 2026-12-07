@@ -8,6 +8,9 @@ using CouchSubs.App.Services;
 using System.Windows;
 using System.Windows.Controls;
 using CouchSubs.Core.Dubbing;
+using CouchSubs.Core;
+using CouchSubs.Shell;
+using System.Windows.Threading;
 
 namespace CouchSubs.App.Views;
 
@@ -15,11 +18,35 @@ public partial class GtaCharacterCatalogWindow : Window
 {
     private readonly GtaCharacterCatalog catalog = GtaCharacterCatalog.Embedded;
 
-    public GtaCharacterCatalogWindow()
+    private readonly AppController? controller;
+    private readonly DispatcherTimer refreshTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+    private bool updatingVoice;
+    private CharacterLearningSnapshot snapshot = new();
+    private GtaCharacter? SelectedCharacter => (Characters.SelectedItem as CharacterRow)?.Character;
+    public sealed record CharacterRow(GtaCharacter Character, int Progress, string ProgressLabel, string Color, string Detail);
+
+    public GtaCharacterCatalogWindow() : this(null) { }
+
+    public GtaCharacterCatalogWindow(AppController? controller)
     {
+        this.controller = controller;
         InitializeComponent();
         CreditsLink.Tag = catalog.CreditsUrl;
         DialogueLink.Tag = catalog.DialogueUrl;
+        VoicePicker.ItemsSource = DubbingVoices.All;
+        RefreshData();
+        refreshTimer.Tick += (_, _) => { if (!busy) RefreshData(); };
+        Loaded += (_, _) => refreshTimer.Start();
+        Closed += (_, _) => refreshTimer.Stop();
+    }
+
+    private void OnFilter(object sender, SelectionChangedEventArgs e) { if (Characters is not null) RefreshList(); }
+    private void OnSort(object sender, RoutedEventArgs e) { if (Characters is not null) RefreshList(); }
+    private void OnRefresh(object sender, RoutedEventArgs e) => RefreshData();
+    private void RefreshData()
+    {
+        if (busy) return;
+        snapshot = CharacterLearningSnapshot.Read(AppPaths.GtaSpeakerReferences, Path.Combine(AppPaths.Data, "live-diagnostics.jsonl"));
         RefreshList();
     }
 
@@ -30,16 +57,34 @@ public partial class GtaCharacterCatalogWindow : Window
 
     private void RefreshList()
     {
+        if (Search is null || LearningFilter is null || Summary is null) return;
+        var selected = SelectedCharacter?.Id;
         var query = Search.Text.Trim();
-        var results = catalog.Characters.Where(character => query.Length == 0 || character.Matches(query)).ToArray();
-        ResultCount.Text = $"{results.Length} / {catalog.Characters.Count} kayıt";
-        Characters.ItemsSource = results;
-        Characters.SelectedIndex = results.Length == 0 ? -1 : 0;
+        var all = catalog.Characters.Select(character =>
+        {
+            var info = snapshot.For(GtaCharacterCatalog.VoiceKey(character));
+            return new CharacterRow(character, info.Progress, info.Status, info.Color,
+                $"Otomatik: {info.AutomaticCount} · Manuel: {info.ManualCount} · Aday: {info.PendingCount}" +
+                (controller?.Settings.Dubbing.Cast is { UsesGtaCatalog: true } cast &&
+                 cast.Assignments.TryGetValue(GtaCharacterCatalog.VoiceKey(character), out var voice) ? $" · {voice}" : ""));
+        }).ToArray();
+        var ready = all.Count(row => row.Progress == 100);
+        var learning = all.Count(row => row.Progress is > 0 and < 100);
+        Summary.Text = $"Toplam {all.Length} · Otomatik profil {ready} · Öğreniyor {learning} · Bekliyor {all.Length - ready - learning}" +
+            (snapshot.ReadError ? " · Bazı kayıtlar okunamadı" : "");
+        var results = all.Where(row => (query.Length == 0 || row.Character.Matches(query)) &&
+            (LearningFilter.SelectedIndex switch { 1 => row.Progress is > 0 and < 100, 2 => row.Progress == 100, 3 => row.Progress == 0, _ => true }));
+        if (SortProgress?.IsChecked == true) results = results.OrderByDescending(row => row.Progress);
+        var rows = results.ToArray();
+        ResultCount.Text = $"{rows.Length} / {catalog.Characters.Count} kayıt";
+        Characters.ItemsSource = rows;
+        Characters.SelectedItem = rows.FirstOrDefault(row => row.Character.Id == selected) ?? rows.FirstOrDefault();
     }
 
     private void OnSelected(object sender, SelectionChangedEventArgs e)
     {
-        var character = Characters.SelectedItem as GtaCharacter;
+        if (CharacterName is null || ReferenceActions is null || LearningLog is null) return;
+        var character = SelectedCharacter;
         CharacterName.Text = character?.Name ?? "Karakter bulunamadı";
         Performer.Text = character is null ? "" : "Oyuncu · " + string.Join(", ", character.Performers);
         Aliases.Text = character?.Aliases is { Count: > 0 } aliases ? "Diğer adlar · " + string.Join(", ", aliases) : "";
@@ -48,6 +93,34 @@ public partial class GtaCharacterCatalogWindow : Window
         SetLink(SceneLink, character?.SceneUrl);
         ReferenceActions.IsEnabled = character is not null && !busy;
         ShowProfile(character);
+        ShowLearning(character);
+    }
+
+    private void ShowLearning(GtaCharacter? character)
+    {
+        if (AutomaticStatus is null || VoicePicker is null || LearningLog is null) return;
+        var key = character is null ? null : GtaCharacterCatalog.VoiceKey(character);
+        var info = snapshot.For(key);
+        AutomaticStatus.Text = character is null ? "" : $"Otomatik: {info.Status} · %{info.Progress} (örnek hedefi, doğruluk değil)\nSon durum: {info.LastStatus ?? "—"}\nAkustik uyum: {(info.Quality is float q ? q.ToString("F2") : "Ölçülmedi")}";
+        LearningLog.Text = string.Join("\n", snapshot.Events.Where(item => item.Character == key).Take(8).Select(item => $"{item.At.ToLocalTime():HH:mm:ss} · {item.Source} · {item.Samples ?? 0} örnek"));
+        updatingVoice = true;
+        var cast = controller?.Settings.Dubbing.Cast;
+        VoicePicker.IsEnabled = key is not null && cast?.UsesGtaCatalog == true;
+        VoicePicker.SelectedItem = key is not null && cast?.UsesGtaCatalog == true && cast.Assignments.TryGetValue(key, out var voice) ? voice : null;
+        ListenVoice.IsEnabled = VoicePicker.SelectedItem is DubbingVoice;
+        updatingVoice = false;
+    }
+
+    private void OnVoiceChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (updatingVoice || busy || controller?.Settings.Dubbing.Cast.UsesGtaCatalog != true || SelectedCharacter is not { } character || VoicePicker.SelectedItem is not DubbingVoice voice) return;
+        controller.AssignVoice(voice, GtaCharacterCatalog.VoiceKey(character));
+        ListenVoice.IsEnabled = true;
+    }
+
+    private async void OnListenVoice(object sender, RoutedEventArgs e)
+    {
+        if (controller is not null && VoicePicker.SelectedItem is DubbingVoice voice) await controller.PreviewVoiceAsync(voice);
     }
 
     private bool busy;
@@ -89,7 +162,7 @@ public partial class GtaCharacterCatalogWindow : Window
 
     private async Task SelectReferenceFiles(string action, bool multiple)
     {
-        if (busy || Characters.SelectedItem is not GtaCharacter character) return;
+        if (busy || SelectedCharacter is not GtaCharacter character) return;
         var picker = new OpenFileDialog { Filter = AudioFiles, Multiselect = multiple };
         if (picker.ShowDialog(this) != true) return;
         if (picker.FileNames.Length > 30)
@@ -102,7 +175,7 @@ public partial class GtaCharacterCatalogWindow : Window
 
     private async void OnForgetReference(object sender, RoutedEventArgs e)
     {
-        if (Characters.SelectedItem is GtaCharacter character &&
+        if (SelectedCharacter is GtaCharacter character &&
             MessageBox.Show(this, $"{character.Name} için yerel ses profili silinsin mi?", Title,
                 MessageBoxButton.YesNo) == MessageBoxResult.Yes)
             await RunReference("remove", character, []);
@@ -110,7 +183,7 @@ public partial class GtaCharacterCatalogWindow : Window
 
     private async void OnCaptureReference(object sender, RoutedEventArgs e)
     {
-        if (busy || Characters.SelectedItem is not GtaCharacter character) return;
+        if (busy || SelectedCharacter is not GtaCharacter character) return;
         var approved = MessageBox.Show(this,
             $"{character.Name} için bilgisayarın oynattığı ses yaklaşık 2,5 saniye yakalanacak. Yalnız bu karakteri oynat, müziği ve diğer sesleri kapat.",
             Title, MessageBoxButton.OKCancel);
@@ -156,7 +229,7 @@ public partial class GtaCharacterCatalogWindow : Window
 
     private async void OnRestoreReferences(object sender, RoutedEventArgs e)
     {
-        if (busy || Characters.SelectedItem is not GtaCharacter character) return;
+        if (busy || SelectedCharacter is not GtaCharacter character) return;
         var picker = new OpenFileDialog { Filter = ProfileFiles };
         if (picker.ShowDialog(this) == true &&
             MessageBox.Show(this, "Yerel ses profilleri seçilen yedekle değiştirilsin mi?", Title,
@@ -166,7 +239,7 @@ public partial class GtaCharacterCatalogWindow : Window
 
     private async void OnUndoReferences(object sender, RoutedEventArgs e)
     {
-        if (busy || Characters.SelectedItem is not GtaCharacter character) return;
+        if (busy || SelectedCharacter is not GtaCharacter character) return;
         if (File.Exists(AppPaths.GtaSpeakerReferences + ".refined"))
         {
             if (MessageBox.Show(this, "Oyun sırasında öğrenilen düzeltmeler silinsin ve onaylı profiller geri gelsin?",
@@ -191,7 +264,7 @@ public partial class GtaCharacterCatalogWindow : Window
         busy = value;
         Characters.IsEnabled = !value;
         Search.IsEnabled = !value;
-        ReferenceActions.IsEnabled = !value && Characters.SelectedItem is GtaCharacter;
+        ReferenceActions.IsEnabled = !value && SelectedCharacter is GtaCharacter;
     }
 
     private async Task RunReference(string action, GtaCharacter character, IReadOnlyList<string> paths)
@@ -237,6 +310,7 @@ public partial class GtaCharacterCatalogWindow : Window
             else
             {
                 SetBusy(false);
+                RefreshData();
                 ShowProfile(character);
                 ProfileStatus.Text += " Oyun tanımasında kullanmak için CouchSubs’u yeniden aç.";
             }
