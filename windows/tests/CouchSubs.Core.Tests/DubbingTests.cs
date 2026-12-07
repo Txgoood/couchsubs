@@ -153,7 +153,7 @@ public class VoiceCastTests
         Assert.Equal(500, restored.Groups.Count);
         Assert.Equal(CharacterGroup.Creature, restored.GroupFor("GTA NPC 002"));
         Assert.Equal(cast.Assignments["GTA NPC 499"], restored.Assignments["GTA NPC 499"]);
-        Assert.Equal(12, restored.Assignments.Values.Distinct().Count());
+        Assert.Equal(24, restored.Assignments.Values.Distinct().Count());
     }
 
     [Fact]

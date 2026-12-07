@@ -57,6 +57,18 @@ public partial class DubbingCard : UserControl
         DubbingVoice.Male4 => "Erkek 4 (daha canlı)",
         DubbingVoice.Male5 => "Erkek 5 (daha tok)",
         DubbingVoice.Male6 => "Erkek 6 (daha sakin)",
+        DubbingVoice.Female7 => "Kadın 7 (1 · yavaş/kalın)",
+        DubbingVoice.Female8 => "Kadın 8 (2 · hızlı/ince)",
+        DubbingVoice.Female9 => "Kadın 9 (3 · hızlı/ince)",
+        DubbingVoice.Female10 => "Kadın 10 (1 · en hızlı)",
+        DubbingVoice.Female11 => "Kadın 11 (2 · en yavaş)",
+        DubbingVoice.Female12 => "Kadın 12 (3 · en hızlı)",
+        DubbingVoice.Male7 => "Erkek 7 (1 · yavaş/kalın)",
+        DubbingVoice.Male8 => "Erkek 8 (2 · hızlı/ince)",
+        DubbingVoice.Male9 => "Erkek 9 (3 · hızlı/ince)",
+        DubbingVoice.Male10 => "Erkek 10 (1 · en hızlı)",
+        DubbingVoice.Male11 => "Erkek 11 (2 · en yavaş)",
+        DubbingVoice.Male12 => "Erkek 12 (3 · en hızlı)",
         _ => ReferenceLabel(voice),
     };
 

@@ -3,7 +3,7 @@
 # uygulamayı tek klasör olarak yayınlar.
 name: windows
 run-name: "${{ github.event.head_commit.message || 'CouchSubs Windows' }}"
-# Paired Windows v0.3.56 (Build #206) + webOS v0.9.84 (Build #206).
+# Paired Windows v0.3.57 (Build #207) + webOS v0.9.85 (Build #207).
 
 on:
   push:

@@ -2543,7 +2543,9 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
             services.SpeakerDetector?.TakeAcousticMatch() is not { } suggestion) return;
         var cast = ActiveVoiceCast(settings.Dubbing);
         if (!cast.Assignments.TryGetValue(suggestion.Name, out var previous)) return;
-        var candidates = acousticReferenceTask.Result.Where(pair => pair.Key.Gender() == previous.Gender() &&
+        var candidates = DubbingVoices.All.Where(voice => acousticReferenceTask.Result.ContainsKey(voice.Reference()))
+            .Select(voice => new KeyValuePair<DubbingVoice, float>(voice, acousticReferenceTask.Result[voice.Reference()] * (float)voice.PlaybackRate()))
+            .Where(pair => pair.Key.Gender() == previous.Gender() &&
             pair.Key.Reference() != cast.Assignments.GetValueOrDefault("JASON", DubbingVoice.Male1).Reference() &&
             pair.Key.Reference() != cast.Assignments.GetValueOrDefault("LUCIA", DubbingVoice.Female1).Reference());
         if (AcousticPitch.Choose(suggestion.Hz, candidates) is not { } voice ||

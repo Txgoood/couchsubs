@@ -8,7 +8,7 @@ namespace CouchSubs.Core.Dubbing;
 
 /// <summary>Dublaj sesleri: Pocket TTS Turkish'in hazır sesleri (yapay, gerçek kişi değil).</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<DubbingVoice>))]
-public enum DubbingVoice { Female1, Female2, Female3, Male1, Male2, Male3, Female4, Female5, Female6, Male4, Male5, Male6 }
+public enum DubbingVoice { Female1, Female2, Female3, Male1, Male2, Male3, Female4, Female5, Female6, Male4, Male5, Male6, Female7, Female8, Female9, Female10, Female11, Female12, Male7, Male8, Male9, Male10, Male11, Male12 }
 
 public enum VoiceGender { Female, Male }
 
@@ -31,6 +31,12 @@ public static class DubbingVoices
         DubbingVoice.Male4 => DubbingVoice.Male1,
         DubbingVoice.Male5 => DubbingVoice.Male2,
         DubbingVoice.Male6 => DubbingVoice.Male3,
+        DubbingVoice.Female7 or DubbingVoice.Female10 => DubbingVoice.Female1,
+        DubbingVoice.Female8 or DubbingVoice.Female11 => DubbingVoice.Female2,
+        DubbingVoice.Female9 or DubbingVoice.Female12 => DubbingVoice.Female3,
+        DubbingVoice.Male7 or DubbingVoice.Male10 => DubbingVoice.Male1,
+        DubbingVoice.Male8 or DubbingVoice.Male11 => DubbingVoice.Male2,
+        DubbingVoice.Male9 or DubbingVoice.Male12 => DubbingVoice.Male3,
         _ => voice,
     };
 
@@ -39,6 +45,12 @@ public static class DubbingVoices
         DubbingVoice.Female4 or DubbingVoice.Male4 => 1.09,
         DubbingVoice.Female5 or DubbingVoice.Male5 => 0.91,
         DubbingVoice.Female6 or DubbingVoice.Male6 => 0.94,
+        DubbingVoice.Female7 or DubbingVoice.Male7 => 0.92,
+        DubbingVoice.Female8 or DubbingVoice.Male8 => 1.09,
+        DubbingVoice.Female9 or DubbingVoice.Male9 => 1.08,
+        DubbingVoice.Female10 or DubbingVoice.Male10 => 1.15,
+        DubbingVoice.Female11 or DubbingVoice.Male11 => 0.85,
+        DubbingVoice.Female12 or DubbingVoice.Male12 => 1.15,
         _ => 1,
     };
 
@@ -307,7 +319,9 @@ public sealed class VoiceCast
             _ => true,
         });
         var available = ordered.Where(voice => !reserved.Contains(voice.Reference()));
-        return balance ? available.OrderBy(voice => Assignments.Values.Count(used => used == voice)).First() : available.First();
+        return balance ? available.OrderBy(voice => Assignments.Values.Count(used => used == voice))
+            .ThenBy(voice => Assignments.Values.Count(used => used.Reference() == voice.Reference()))
+            .First() : available.First();
     }
 
     public DubbingVoice NpcVoice(CharacterGroup group) => NpcOverride(group) ?? ChooseVoice(group, balance: false);
