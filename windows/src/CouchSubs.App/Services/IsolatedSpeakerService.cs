@@ -368,6 +368,17 @@ internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
                     }
                     using var document = JsonDocument.Parse(response);
                     var reply = document.RootElement;
+                    if (reply.TryGetProperty("emotionResult", out var emotion) && emotion.ValueKind == JsonValueKind.Object &&
+                        emotion.TryGetProperty("Character", out var ec) && ec.ValueKind == JsonValueKind.String &&
+                        emotion.TryGetProperty("Emotion", out var ee) && ee.ValueKind == JsonValueKind.String &&
+                        emotion.TryGetProperty("Score", out var es) && es.TryGetSingle(out var confidenceScore) &&
+                        emotion.TryGetProperty("Utterance", out var eu) && eu.TryGetInt32(out var emotionTurn))
+                    {
+                        lock (gate)
+                            if (frame.Scope == scope && external && !token.IsCancellationRequested &&
+                                subtitle.Name == ec.GetString() && subtitle.Utterance == emotionTurn)
+                                CouchSubs.Core.LiveDiagnostics.Record("speaker.original_emotion", source: ee.GetString(), score: confidenceScore, character: ec.GetString());
+                    }
                     if (reply.TryGetProperty("pitchCharacter", out var pc) && pc.ValueKind == JsonValueKind.String &&
                         reply.TryGetProperty("characterPitch", out var hz) && hz.ValueKind == JsonValueKind.Number && hz.TryGetSingle(out var pitch) &&
                         GtaCharacterCatalog.MatchSpeaker(pc.GetString() ?? "") is { } key)

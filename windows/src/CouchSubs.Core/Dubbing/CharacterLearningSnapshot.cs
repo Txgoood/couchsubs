@@ -17,6 +17,7 @@ public sealed class CharacterLearningSnapshot
     private readonly Dictionary<string, (long Count, float? Quality)> automatic = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (int Count, int Target, string Status)> pending = new(StringComparer.Ordinal);
     public List<LiveDiagnostic> Events { get; } = [];
+    public Dictionary<string, LiveDiagnostic> OriginalEmotions { get; } = new(StringComparer.Ordinal);
     public bool ReadError { get; private set; }
     public CharacterLearningInfo For(string? key)
     {
@@ -73,6 +74,9 @@ public sealed class CharacterLearningSnapshot
                 LiveDiagnostic item;
                 try { item = JsonSerializer.Deserialize<LiveDiagnostic>(line); }
                 catch (JsonException) { continue; }
+                if (item.Event == "speaker.original_emotion" && item.Character is { } emotionKey &&
+                    GtaCharacterCatalog.MatchSpeaker(emotionKey) == emotionKey)
+                    OriginalEmotions[emotionKey] = item;
                 if (item.Event != "speaker.enrollment" || item.Character is not { } key ||
                     GtaCharacterCatalog.MatchSpeaker(key) != key || item.Source is not { } status) continue;
                 var old = pending.GetValueOrDefault(key);

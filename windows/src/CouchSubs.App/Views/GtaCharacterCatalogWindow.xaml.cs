@@ -103,6 +103,9 @@ public partial class GtaCharacterCatalogWindow : Window
         var key = character is null ? null : GtaCharacterCatalog.VoiceKey(character);
         var info = snapshot.For(key);
         AutomaticStatus.Text = character is null ? "" : $"Otomatik: {info.Status} · %{info.Progress} (örnek hedefi, doğruluk değil)\nSon durum: {info.LastStatus ?? "—"}\nAkustik uyum: {(info.Quality is float q ? q.ToString("F2") : "Ölçülmedi")}";
+        if (key is not null && snapshot.OriginalEmotions.TryGetValue(key, out var observed))
+            AutomaticStatus.Text += $"\nSon orijinal ses duygusu: {OriginalEmotionPolicy.Label(observed.Source)} · model skoru {observed.Score:P0} · {observed.At.ToLocalTime():HH:mm:ss}";
+        else if (key is not null) AutomaticStatus.Text += "\nOrijinal ses duygusu: henüz güvenilir ölçüm yok";
         LearningLog.Text = string.Join("\n", snapshot.Events.Where(item => item.Character == key).Take(8).Select(item => $"{item.At.ToLocalTime():HH:mm:ss} · {item.Source} · {item.Samples ?? 0} örnek"));
         updatingVoice = true;
         var cast = controller?.Settings.Dubbing.Cast;

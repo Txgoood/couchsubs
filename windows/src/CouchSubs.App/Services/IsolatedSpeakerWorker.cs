@@ -41,6 +41,7 @@ internal static class IsolatedSpeakerWorker
                 Reply(new { protocol = 1, ready = false, modelLoaded = false });
                 return 3;
             }
+            using var emotion = external ? LocalEmotionWorker.TryOpen() : null;
             var registry = new HybridSpeakerRegistry();
             var memory = new GameSpeakerMemory(AppPaths.SpeakerMemory);
             List<string> profileIssues = [];
@@ -135,6 +136,7 @@ internal static class IsolatedSpeakerWorker
                     count = 0;
                     references.ResetContinuity();
                     learning.Reset();
+                    emotion?.Reset();
                     quietSamples = 0;
                     attempted.Clear();
                 }
@@ -265,7 +267,8 @@ internal static class IsolatedSpeakerWorker
                     count = 0;
                     quietSamples = 0;
                 }
-                Reply(new { protocol = 1, ready = true, modelLoaded = true, speaker = identity?.Name, confidence = identity?.Confidence,
+                var emotionResult = emotion?.Take(packet.Scope, packet.Label, packet.Utterance);
+                Reply(new { protocol = 1, ready = true, modelLoaded = true, emotionResult, speaker = identity?.Name, confidence = identity?.Confidence,
                     reference = identity?.FromReferenceBank == true, backend = extractor.Backend, inferenceMs,
                     referenceSamples = identity?.ReferenceSamples, learnedSamples, learnedCharacter, matchStatus, best, runnerUp,
                     enrollmentStatus, pendingSamples, windowMs, windowEnd, profileIssues, characterPitch, pitchCharacter });
@@ -291,6 +294,8 @@ internal static class IsolatedSpeakerWorker
                         var result = gta && !shortEnrollment ? references.Match(vector, allowRefinement: !external,
                             Environment.TickCount64, supplemental: external ? learned : null,
                             observe: (status, first, second) => (matchStatus, best, runnerUp) = (status, first, second)) : null;
+                        if (external && gta && !shortEnrollment && windowLabel is { } emotionLabel && result?.Name == emotionLabel)
+                            emotion?.Offer(samples.AsSpan(0, count), emotionLabel, windowUtterance, packet.Scope);
                         if (external && gta && learnedModel is not null && windowLabel is { } label &&
                             attempted.Count < 16384 && attempted.Add((label, windowUtterance)))
                         {

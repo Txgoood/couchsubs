@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+namespace CouchSubs.Core.Dubbing;
+
+public sealed record OriginalEmotionResult(string Character, int Utterance, long Scope, string Emotion, float Score, long At);
+
+public static class OriginalEmotionPolicy
+{
+    public static string Label(string? value) => value switch
+    {
+        "angry" => "Öfke", "fear" => "Korku", "happy" => "Sevinç",
+        "sad" => "Üzüntü", "neutral" => "Nötr", _ => "Belirsiz"
+    };
+
+    public static OriginalEmotionResult? Select(string character, int utterance, long scope,
+        IReadOnlyList<string> labels, float[] logits, long now)
+    {
+        if (GtaCharacterCatalog.MatchSpeaker(character) != character || logits.Length != labels.Count ||
+            logits.Length < 5 || logits.Length > 32 || logits.Any(v => !float.IsFinite(v))) return null;
+        var peak = logits.Max();
+        var total = logits.Sum(v => Math.Exp(v - peak));
+        var ranked = logits.Select((v, i) => (Name: labels[i], Score: Math.Exp(v - peak) / total))
+            .OrderByDescending(v => v.Score).ToArray();
+        var best = ranked[0];
+        if (best.Score < .75 || best.Score - ranked[1].Score < .25) return null;
+        var name = best.Name.ToLowerInvariant() switch
+        {
+            "angry" or "anger" => "angry", "fear" or "fearful" => "fear",
+            "happy" or "happiness" => "happy", "sad" or "sadness" => "sad",
+            "neutral" or "calm" => "neutral", _ => null
+        };
+        return name is null ? null : new(character, utterance, scope, name, (float)best.Score, now);
+    }
+
+    public static bool Current(OriginalEmotionResult result, long scope, string? character, int utterance, long now) =>
+        result.Scope == scope && result.Character == character && result.Utterance == utterance &&
+        now >= result.At && now - result.At <= 1500;
+
+    public static float[]? Normalize(ReadOnlySpan<float> pcm)
+    {
+        if (pcm.Length is < 19200 or > 32000) return null;
+        double mean = 0, energy = 0;
+        foreach (var v in pcm) { if (!float.IsFinite(v)) return null; mean += v; }
+        mean /= pcm.Length;
+        foreach (var v in pcm) energy += (v - mean) * (v - mean);
+        var variance = energy / pcm.Length;
+        if (variance < .0001) return null;
+        var scale = Math.Sqrt(variance + 1e-7);
+        var normalized = new float[pcm.Length];
+        for (int i = 0; i < pcm.Length; i++) normalized[i] = (float)((pcm[i] - mean) / scale);
+        return normalized;
+    }
+}
