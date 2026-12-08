@@ -3,7 +3,7 @@
 # uygulamayı tek klasör olarak yayınlar.
 name: windows
 run-name: "${{ github.event.head_commit.message || 'CouchSubs Windows' }}"
-# Paired Windows v0.3.59 (Build #209) + webOS v0.9.87 (Build #209).
+# Paired Windows v0.3.60 (Build #210) + webOS v0.9.88 (Build #210).
 
 on:
   push:
@@ -304,7 +304,7 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install numpy scipy onnxruntime==1.24.4
-          python tools/emotion/package_and_test.py publish/CouchSubs/emotion
+          python tools/emotion/package_and_test.py publish/CouchSubs/emotion --compare-gpu
           if ($LASTEXITCODE -ne 0) { throw "Emotion model validation failed" }
       - uses: actions/upload-artifact@v4
         with:

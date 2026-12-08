@@ -397,6 +397,12 @@ internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
                                         originalEmotion = value;
                                 }
                                 CouchSubs.Core.LiveDiagnostics.Record("speaker.original_emotion", source: ee.GetString(), score: confidenceScore, character: ec.GetString());
+                                if (reply.TryGetProperty("emotionCpuMs", out var cpuTime) && cpuTime.ValueKind == JsonValueKind.Number && cpuTime.TryGetDouble(out var cpuMs))
+                                    CouchSubs.Core.LiveDiagnostics.Record("emotion.inference", cpuMs, "CPU");
+                                if (reply.TryGetProperty("emotionGpuMs", out var gpuTime) && gpuTime.ValueKind == JsonValueKind.Number && gpuTime.TryGetDouble(out var gpuMs))
+                                    CouchSubs.Core.LiveDiagnostics.Record("emotion.inference", gpuMs, "DirectML");
+                                if (reply.TryGetProperty("emotionGpuStatus", out var gpuStatus) && gpuStatus.ValueKind == JsonValueKind.String)
+                                    CouchSubs.Core.LiveDiagnostics.Record("emotion.gpu_status", source: gpuStatus.GetString());
                             }
                     }
                     if (reply.TryGetProperty("pitchCharacter", out var pc) && pc.ValueKind == JsonValueKind.String &&

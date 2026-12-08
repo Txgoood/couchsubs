@@ -41,7 +41,7 @@ internal static class IsolatedSpeakerWorker
                 Reply(new { protocol = 1, ready = false, modelLoaded = false });
                 return 3;
             }
-            using var emotion = external ? LocalEmotionWorker.TryOpen() : null;
+            using var emotion = external ? LocalEmotionWorker.TryOpen(extractor.DirectMlRuntimeReady, extractor.DirectMlDeviceIndex ?? 0) : null;
             var registry = new HybridSpeakerRegistry();
             var memory = new GameSpeakerMemory(AppPaths.SpeakerMemory);
             List<string> profileIssues = [];
@@ -268,7 +268,9 @@ internal static class IsolatedSpeakerWorker
                     quietSamples = 0;
                 }
                 var emotionResult = emotion?.Take(packet.Scope, packet.Label, packet.Utterance);
-                Reply(new { protocol = 1, ready = true, modelLoaded = true, emotionResult, speaker = identity?.Name, confidence = identity?.Confidence,
+                Reply(new { protocol = 1, ready = true, modelLoaded = true, emotionResult, emotionBackend = emotionResult is null ? null : emotion?.Backend,
+                    emotionCpuMs = emotionResult is null ? null : emotion?.CpuMs, emotionGpuMs = emotionResult is null ? null : emotion?.GpuMs,
+                    emotionGpuStatus = emotionResult is null ? null : emotion?.GpuStatus, speaker = identity?.Name, confidence = identity?.Confidence,
                     reference = identity?.FromReferenceBank == true, backend = extractor.Backend, inferenceMs,
                     referenceSamples = identity?.ReferenceSamples, learnedSamples, learnedCharacter, matchStatus, best, runnerUp,
                     enrollmentStatus, pendingSamples, windowMs, windowEnd, profileIssues, characterPitch, pitchCharacter });

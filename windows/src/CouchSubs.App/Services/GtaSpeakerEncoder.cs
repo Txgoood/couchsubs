@@ -22,6 +22,7 @@ internal sealed class GtaSpeakerEncoder : IDisposable
     public int? DirectMlDeviceIndex { get; private set; }
     public float LastParityScore { get; private set; }
     public int Dimensions => cpu.Dim;
+    public bool DirectMlRuntimeReady { get; private set; }
     public string Backend => directMl is not null && parityChecks >= 2 ? "DirectML" : "CPU";
 
     public GtaSpeakerEncoder(string absoluteModel, bool requestGpu)
@@ -48,6 +49,7 @@ internal sealed class GtaSpeakerEncoder : IDisposable
             var handle = NativeLibrary.Load(runtime);
             NativeLibrary.SetDllImportResolver(typeof(InferenceSession).Assembly, (name, _, _) =>
                 name.Equals("onnxruntime", StringComparison.OrdinalIgnoreCase) ? handle : IntPtr.Zero);
+            DirectMlRuntimeReady = true;
             var (index, adapter) = DxgiSpeakerAdapter.Preferred();
             var (session, gpu, _) = OptionalGpuSessionFactory.Open(absoluteModel, true, index);
             DirectMlAdapter = adapter;

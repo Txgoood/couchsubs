@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 using System.IO;
 using System.Text.Json;
+using System.Diagnostics;
+using CouchSubs.Translation;
 using CouchSubs.Core.Dubbing;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
@@ -13,6 +15,12 @@ internal sealed class LocalEmotionWorker : IDisposable
 {
     private readonly InferenceSession session;
     private readonly string[] labels;
+    private InferenceSession? gpu;
+    private readonly EmotionGpuPolicy policy = new();
+    public string Backend { get; private set; } = "CPU";
+    public double? CpuMs { get; private set; }
+    public double? GpuMs { get; private set; }
+    public string GpuStatus { get; private set; } = "unavailable";
     private Task<OriginalEmotionResult?>? running;
     private long epoch;
     private long offeredAt;
@@ -23,7 +31,7 @@ internal sealed class LocalEmotionWorker : IDisposable
     private LocalEmotionWorker(InferenceSession session, string[] labels)
     { this.session = session; this.labels = labels; }
 
-    public static LocalEmotionWorker? TryOpen()
+    public static LocalEmotionWorker? TryOpen(bool allowGpu = false, int device = 0)
     {
         var path = Environment.GetEnvironmentVariable("COUCHSUBS_EMOTION_ONNX");
         if (string.IsNullOrWhiteSpace(path)) path = Path.Combine(AppContext.BaseDirectory, "emotion", "model.onnx");
@@ -42,7 +50,18 @@ internal sealed class LocalEmotionWorker : IDisposable
             if (session.InputMetadata.Count != 1 || !session.InputMetadata.ContainsKey("input_values") ||
                 !session.OutputMetadata.ContainsKey("logits"))
             { session.Dispose(); return null; }
-            return new LocalEmotionWorker(session, labels);
+            var worker = new LocalEmotionWorker(session, labels);
+            if (allowGpu && Environment.GetEnvironmentVariable("COUCHSUBS_DISABLE_EMOTION_DIRECTML") != "1")
+            {
+                try
+                {
+                    var (candidate, active, _) = OptionalGpuSessionFactory.Open(path, true, device);
+                    if (active) { worker.gpu = candidate; worker.GpuStatus = "probing"; }
+                    else candidate.Dispose();
+                }
+                catch (Exception) { worker.GpuStatus = "initialization_failed"; }
+            }
+            return worker;
         }
         catch (Exception) { session?.Dispose(); return null; }
     }
@@ -58,11 +77,58 @@ internal sealed class LocalEmotionWorker : IDisposable
         var capturedAt = offeredAt;
         running = Task.Run(() =>
         {
-            using var output = session.Run([NamedOnnxValue.CreateFromTensor("input_values",
-                new DenseTensor<float>(input, new[] { 1, input.Length }))]);
-            var logits = output.First(item => item.Name == "logits").AsTensor<float>().ToArray();
+            var logits = Infer(input, name, turn, scope, capturedAt);
             return OriginalEmotionPolicy.Select(name, turn, scope, labels, logits, capturedAt);
         });
+    }
+
+    private static float[] Run(InferenceSession target, float[] input, out double ms)
+    {
+        var started = Stopwatch.GetTimestamp();
+        using var output = target.Run([NamedOnnxValue.CreateFromTensor("input_values",
+            new DenseTensor<float>(input, new[] { 1, input.Length }))]);
+        var logits = output.First(item => item.Name == "logits").AsTensor<float>().ToArray();
+        ms = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        return logits;
+    }
+
+    private void DisableGpu(string reason)
+    {
+        gpu?.Dispose(); gpu = null; GpuStatus = reason; Backend = "CPU";
+    }
+
+    private float[] Infer(float[] input, string name, int turn, long scope, long at)
+    {
+        CpuMs = GpuMs = null;
+        if (gpu is not null)
+        {
+            try
+            {
+                var candidate = Run(gpu, input, out var gpuMs);
+                GpuMs = gpuMs;
+                if (policy.NeedsComparison)
+                {
+                    var baseline = Run(session, input, out var cpuMs);
+                    CpuMs = cpuMs;
+                    var a = OriginalEmotionPolicy.Select(name, turn, scope, labels, baseline, at);
+                    var b = OriginalEmotionPolicy.Select(name, turn, scope, labels, candidate, at);
+                    if (!policy.Compare(baseline, candidate, a, b, cpuMs, gpuMs))
+                        DisableGpu("parity_or_latency_failed");
+                    else GpuStatus = policy.Approved ? "approved" : "probing";
+                    Backend = "CPU";
+                    return baseline;
+                }
+                if (candidate.Length != labels.Length || candidate.Any(v => !float.IsFinite(v)) ||
+                    !policy.ObserveGpu(gpuMs))
+                    DisableGpu("invalid_or_slow_gpu");
+                else { Backend = "DirectML"; return candidate; }
+            }
+            catch (Exception) { DisableGpu("inference_failed"); }
+        }
+        Backend = "CPU";
+        var result = Run(session, input, out var duration);
+        CpuMs = duration;
+        return result;
     }
 
     public OriginalEmotionResult? Take(long scope, string? character, int turn)
@@ -78,7 +144,7 @@ internal sealed class LocalEmotionWorker : IDisposable
     public void Reset() { epoch++; offered = null; }
     public void Dispose()
     {
-        if (running is { } task) _ = task.ContinueWith(t => { _ = t.Exception; session.Dispose(); }, TaskScheduler.Default);
-        else session.Dispose();
+        if (running is { } task) _ = task.ContinueWith(t => { _ = t.Exception; gpu?.Dispose(); session.Dispose(); }, TaskScheduler.Default);
+        else { gpu?.Dispose(); session.Dispose(); }
     }
 }
