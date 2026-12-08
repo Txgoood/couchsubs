@@ -303,7 +303,7 @@ jobs:
       - name: Duygu ONNX modeli doğrulama ve gerçek konuşma testi
         shell: pwsh
         run: |
-          python -m pip install numpy scipy onnxruntime
+          python -m pip install numpy scipy onnxruntime==1.24.4
           python tools/emotion/package_and_test.py publish/CouchSubs/emotion
           if ($LASTEXITCODE -ne 0) { throw "Emotion model validation failed" }
       - uses: actions/upload-artifact@v4
@@ -345,6 +345,27 @@ jobs:
             ForEach-Object { Copy-Item $_.FullName installer/ }
           Get-ChildItem installer
           exit 0
+
+      - name: Kurulum paketindeki duygu modeli ve ayarını doğrula
+        shell: pwsh
+        run: |
+          $package = @(Get-ChildItem installer -File -Filter '*-full.nupkg')
+          if ($package.Count -ne 1) { throw 'Expected exactly one full Windows update package' }
+          $manifest = Get-Content publish/CouchSubs/emotion/manifest.json -Raw | ConvertFrom-Json
+          $zip = [IO.Compression.ZipFile]::OpenRead($package[0].FullName)
+          try {
+            foreach ($name in @('model.onnx', 'config.json', 'MODEL_CARD.md')) {
+              $matches = @($zip.Entries | Where-Object { $_.FullName.Replace('\', '/').EndsWith("/emotion/$name") })
+              if ($matches.Count -ne 1) { throw "Missing or duplicate packaged emotion file: $name" }
+              $stream = $matches[0].Open()
+              try { $hash = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash }
+              finally { $stream.Dispose() }
+              if ($hash -ne $manifest.files.PSObject.Properties[$name].Value) {
+                throw "Packaged emotion file checksum mismatch: $name"
+              }
+            }
+          }
+          finally { $zip.Dispose() }
 
       - uses: actions/upload-artifact@v4
         with:

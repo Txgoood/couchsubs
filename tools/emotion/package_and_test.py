@@ -2,34 +2,44 @@
 """Resolve an immutable upstream revision, verify LFS SHA256, and smoke-test real speech.
 CI report is not an independent accuracy evaluation: RAVDESS may overlap training.
 """
-import hashlib, json, pathlib, sys, time, urllib.request, zipfile, io, wave
+import argparse, hashlib, json, pathlib, time, urllib.request, zipfile, io, wave
 import numpy as np
 import onnxruntime as ort
 from scipy.signal import resample_poly
 
 REPO = "onnx-community/wav2vec2-emotion-recognition-ONNX"
 BASE = "https://huggingface.co"
+REVISION = "8e0e66145d3a67fb99291f7834d35f073581114b"
+MODEL = "onnx/model_q4.onnx"
+MODEL_BYTES = 89_860_722
+MODEL_SHA256 = "363653a4bce950ddd17026efdabdf6c7a6843e00089bcbaf424c0cdf0b6ebff2"
 def get(url):
     with urllib.request.urlopen(url, timeout=180) as response:
         return response.read()
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 def main():
-    out = pathlib.Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
-    meta = json.loads(get(f"{BASE}/api/models/{REPO}?blobs=true"))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=pathlib.Path)
+    parser.add_argument("--fixture-archive", type=pathlib.Path,
+                        help="Use a local copy of the official RAVDESS speech ZIP")
+    args = parser.parse_args()
+    out = args.output; out.mkdir(parents=True, exist_ok=True)
+    meta = json.loads(get(f"{BASE}/api/models/{REPO}/revision/{REVISION}?blobs=true"))
     revision = meta["sha"]
-    if len(revision) != 40 or not all(c in "0123456789abcdef" for c in revision):
-        raise RuntimeError("Invalid revision")
+    if revision != REVISION:
+        raise RuntimeError("Unexpected model revision")
     if meta.get("cardData", {}).get("license") != "mit":
         raise RuntimeError("Model license not verified")
     files = {f["rfilename"]: f for f in meta["siblings"]}
-    candidates = ["onnx/model_quantized.onnx", "onnx/model_int8.onnx"]
-    model = next((f for f in candidates if files.get(f, {}).get("lfs", {}).get("sha256")), None)
-    if model is None: raise RuntimeError("No quantized model with published SHA256")
+    lfs = files.get(MODEL, {}).get("lfs", {})
+    if lfs.get("sha256") != MODEL_SHA256 or lfs.get("size") != MODEL_BYTES:
+        raise RuntimeError("Q4 LFS metadata does not match the pinned payload")
     manifest = {"repository": REPO, "revision": revision, "files": {}}
-    for source, destination in [(model,"model.onnx"), ("config.json","config.json"), ("README.md","MODEL_CARD.md")]:
+    for source, destination in [(MODEL,"model.onnx"), ("config.json","config.json"), ("README.md","MODEL_CARD.md")]:
         data = get(f"{BASE}/{REPO}/resolve/{revision}/{source}")
-        expected = files[source].get("lfs", {}).get("sha256")
+        expected = MODEL_SHA256 if source == MODEL else files[source].get("lfs", {}).get("sha256")
+        if source == MODEL and len(data) != MODEL_BYTES: raise RuntimeError("Q4 model size mismatch")
         if expected and sha(data) != expected: raise RuntimeError("SHA256 mismatch: "+source)
         git_blob = files[source].get("blobId")
         if not expected and (not git_blob or hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest() != git_blob):
@@ -46,12 +56,15 @@ def main():
     names = [canonical.get(labels[str(i)].lower(),labels[str(i)].lower()) for i in range(len(labels))]
     if not {"angry","fear","happy","sad","neutral"}.issubset(names): raise RuntimeError("Missing emotion classes")
     # Official RAVDESS actor archive; test only, not redistributed in installer.
-    archive = zipfile.ZipFile(io.BytesIO(get("https://zenodo.org/records/1188976/files/Audio_Speech_Actors_01-24.zip?download=1")))
+    archive = zipfile.ZipFile(args.fixture_archive or io.BytesIO(get(
+        "https://zenodo.org/records/1188976/files/Audio_Speech_Actors_01-24.zip?download=1")))
     expected_codes = {"01":"neutral","03":"happy","04":"sad","05":"angry","06":"fear"}
     rows = []
     for code, expected in expected_codes.items():
-        matches = [n for n in sorted(archive.namelist()) if n.endswith(".wav") and pathlib.PurePosixPath(n).name.split("-")[2] == code][:6]
-        if len(matches) != 6: raise RuntimeError("Missing speech fixtures")
+        # The same speakers and words at normal intensity for every class.
+        # Do not cherry-pick using scores or amplify quiet fixtures to pass the app's gate.
+        matches = [f"Actor_{actor:02d}/03-01-{code}-01-{statement:02d}-01-{actor:02d}.wav"
+                   for actor in range(1, 13) for statement in (1, 2)]
         for name in matches:
             with wave.open(io.BytesIO(archive.read(name))) as w:
                 if w.getsampwidth()!=2: raise RuntimeError("Unexpected PCM")
@@ -61,16 +74,33 @@ def main():
             d=math.gcd(rate,16000); audio=resample_poly(audio,16000//d,rate//d).astype(np.float32)
             # Center 2s window; same duration and normalization as runtime.
             start=max(0,(len(audio)-32000)//2); audio=audio[start:start+32000]
-            if len(audio)<19200 or np.var(audio)<.0001: raise RuntimeError("Fixture too short or quiet")
-            audio=(audio-audio.mean())/np.sqrt(audio.var()+1e-7)
+            variance = float(np.var(audio)) if len(audio) else 0
+            if len(audio) < 19200 or variance < .0001:
+                rows.append(dict(fixture=name, expected=expected, predicted=None, score=None,
+                    accepted=False, ms=None, skipped="too_short" if len(audio) < 19200 else "too_quiet"))
+                continue
+            audio=((audio-audio.mean())/np.sqrt(variance+1e-7)).astype(np.float32)
             t=time.perf_counter(); logits=session.run(["logits"],{"input_values":audio[None,:]})[0].reshape(-1); ms=(time.perf_counter()-t)*1000
             if len(logits)!=len(names) or not np.isfinite(logits).all(): raise RuntimeError("Invalid logits")
             p=np.exp(logits-logits.max()); p/=p.sum(); idx=np.argsort(p)[::-1]
             accepted=bool(p[idx[0]]>=.75 and p[idx[0]]-p[idx[1]]>=.25 and names[idx[0]] in expected_codes.values())
             rows.append(dict(fixture=name,expected=expected,predicted=names[idx[0]],score=float(p[idx[0]]),accepted=accepted,ms=ms))
-    report=dict(revision=revision,backend="CPU",training_overlap_possible=True,samples=rows,
-        top1_accuracy=sum(r["expected"]==r["predicted"] for r in rows)/len(rows),
-        accepted=sum(r["accepted"] for r in rows),p50_ms=float(np.percentile([r["ms"] for r in rows],50)),p95_ms=float(np.percentile([r["ms"] for r in rows],95)))
+    measured = [r for r in rows if r["ms"] is not None]
+    by_class = {name: dict(
+        total=sum(r["expected"] == name for r in rows),
+        measured=sum(r["expected"] == name for r in measured),
+        correct=sum(r["expected"] == name and r["predicted"] == name for r in measured),
+        accepted=sum(r["expected"] == name and r["accepted"] for r in measured))
+        for name in expected_codes.values()}
+    if any(not values["measured"] for values in by_class.values()):
+        raise RuntimeError("At least one speech fixture per label must exercise ONNX")
+    times = [r["ms"] for r in measured]
+    report=dict(revision=revision,onnxruntime=ort.__version__,backend="CPU",training_overlap_possible=True,samples=rows,
+        total_fixtures=len(rows), measured=len(measured), rejected_at_input=len(rows)-len(measured), by_class=by_class,
+        top1_accuracy=sum(r["expected"]==r["predicted"] for r in measured)/len(measured),
+        accepted=sum(r["accepted"] for r in measured),
+        accepted_correct=sum(r["accepted"] and r["expected"] == r["predicted"] for r in measured),
+        p50_ms=float(np.percentile(times,50)),p95_ms=float(np.percentile(times,95)))
     pathlib.Path("emotion-test-report.json").write_text(json.dumps(report,indent=2))
     print(json.dumps({k:v for k,v in report.items() if k!="samples"},indent=2))
 if __name__=="__main__": main()
