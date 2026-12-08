@@ -132,6 +132,71 @@ public sealed class TranslationMemoryTests : IDisposable
         Assert.Equal("Burada kal.", await received.Task.WaitAsync(TimeSpan.FromSeconds(3)));
     }
 
+
+    [Fact]
+    public async Task LargeSyntheticLibraryImportPreservesManualCorrectionsAndScope()
+    {
+        Directory.CreateDirectory(folder);
+        var json = Path.Combine(folder, "english.json");
+        var tsv = Path.Combine(folder, "turkish.tsv");
+        using (var output = File.Create(json))
+        using (var writer = new System.Text.Json.Utf8JsonWriter(output))
+        {
+            writer.WriteStartArray();
+            for (int i = 0; i < 303201; i++)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("label", i.ToString("x8"));
+                writer.WriteString("text", $"Synthetic source {i}.");
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+        }
+        using (var writer = File.CreateText(tsv))
+            for (int i = 0; i < 572462; i++)
+                writer.WriteLine($"{i:x8}\tSentetik çeviri {i}.");
+        var memory = new FileTranslationMemory(FilePath);
+        await memory.SaveAsync(new(Gta, "Synthetic source 0.", "Elle düzeltildi."));
+        var report = await memory.ImportLibraryAsync(Gta, json, [tsv], "synthetic test");
+        Assert.Equal(303201, report.English);
+        Assert.Equal(572462, report.Turkish);
+        Assert.Equal(303201, report.Matched);
+        Assert.Equal(303201, report.Ready);
+        Assert.Equal(0, report.Ambiguous);
+        Assert.True(memory.TryGet(Gta, "Synthetic source 0.", out var correction));
+        Assert.Equal("Elle düzeltildi.", correction);
+        Assert.True(memory.TryGet(Gta, "Synthetic source 302000.", out var translated));
+        Assert.Equal("Sentetik çeviri 302000.", translated);
+        Assert.False(memory.TryGet(Gta with { Game = "Other" }, "Synthetic source 302000.", out _));
+        Assert.False(memory.TryGetManual(Gta, "Synthetic source 302000.", out _));
+        Assert.True(new FileTranslationMemory(FilePath).TryGet(Gta, "Synthetic source 302000.", out _));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 0; i < 10000; i++)
+            Assert.True(memory.TryGet(Gta, $"Synthetic source {i}.", out _));
+        Console.WriteLine($"LOCAL_LIBRARY_BENCH import_ms={report.Milliseconds} lookup_10000_ms={watch.ElapsedMilliseconds}");
+    }
+
+    [Fact]
+    public async Task ConflictingSourceAndHashAreNotUsedAndFailedImportPreservesLibrary()
+    {
+        Directory.CreateDirectory(folder);
+        var json = Path.Combine(folder, "en.json");
+        var tsv = Path.Combine(folder, "tr.tsv");
+        await File.WriteAllTextAsync(json, """
+        [{"label":"00000001","text":"Same."},{"label":"00000002","text":"Same."},{"label":"00000003","text":"Safe."},{"label":"00000004","text":"Bad."},{"label":"00000004","text":"Different."}]
+        """);
+        await File.WriteAllTextAsync(tsv, "00000001\tBir.\n00000002\tİki.\n00000003\tGüvenli.\n00000004\tHatalı.");
+        var memory = new FileTranslationMemory(FilePath);
+        var report = await memory.ImportLibraryAsync(Gta, json, [tsv], "synthetic test");
+        Assert.Equal(1, report.Ready);
+        Assert.False(memory.TryGet(Gta, "Same.", out _));
+        Assert.False(memory.TryGet(Gta, "Bad.", out _));
+        Assert.True(memory.TryGet(Gta, "Safe.", out _));
+        await File.WriteAllTextAsync(json, "broken");
+        await Assert.ThrowsAsync<System.Text.Json.JsonException>(() => memory.ImportLibraryAsync(Gta, json, [tsv], "synthetic test"));
+        Assert.True(memory.TryGet(Gta, "Safe.", out _));
+    }
+
     private static AppController MakePaired(FakeServices services)
     {
         var store = new MemoryStore();
