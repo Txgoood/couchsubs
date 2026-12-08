@@ -222,7 +222,7 @@ internal static class IsolatedSpeakerWorker
                     enrollmentStatus = "discarded";
                     learnedCharacter = droppedLabel;
                 }
-                var labelChanged = external && count > 0 && !string.Equals(packet.Label, windowLabel, StringComparison.Ordinal);
+                var labelChanged = external && count > 0 && (!string.Equals(packet.Label, windowLabel, StringComparison.Ordinal) || packet.Utterance != windowUtterance);
                 if (external && count > 0 && windowLabel is not null && !packet.Speech && !labelChanged)
                     quietSamples += frames / stride;
                 var bridge = external && count > 0 && !packet.Speech && !labelChanged && windowLabel is not null && quietSamples <= 4000;
@@ -244,6 +244,7 @@ internal static class IsolatedSpeakerWorker
                     quietSamples = 0;
                     references.ResetContinuity();
                 }
+                string? emotionOffer = null;
                 for (var frame = 0; packet.Speech && frame < frames; frame += stride)
                 {
                     var sum = 0f;
@@ -262,15 +263,22 @@ internal static class IsolatedSpeakerWorker
                         windowUtterance = packet.Utterance;
                     }
                     samples[count++] = sum / taps;
+                    // Affect classification is not identity enrollment. A confirmed, single
+                    // named OCR cue with contiguous voiced PCM suffices; never persist identity here.
+                    if (count == PxPlayEnrollmentWindow.MinimumSamples && external &&
+                        GtaReferenceSpeakerBank.AppliesTo(activeGame) && windowLabel is { } cue &&
+                        cue == packet.Label && windowUtterance == packet.Utterance &&
+                        GtaCharacterCatalog.MatchSpeaker(cue) == cue)
+                        emotionOffer = emotion?.Offer(samples.AsSpan(0, count), cue, windowUtterance, packet.Scope) ?? "model_unavailable";
                     if (count < samples.Length) continue;
                     Evaluate(complete: true, "window_full");
                     count = 0;
                     quietSamples = 0;
                 }
                 var emotionResult = emotion?.Take(packet.Scope, packet.Label, packet.Utterance);
-                Reply(new { protocol = 1, ready = true, modelLoaded = true, emotionResult, emotionBackend = emotionResult is null ? null : emotion?.Backend,
-                    emotionCpuMs = emotionResult is null ? null : emotion?.CpuMs, emotionGpuMs = emotionResult is null ? null : emotion?.GpuMs,
-                    emotionGpuStatus = emotionResult is null ? null : emotion?.GpuStatus, speaker = identity?.Name, confidence = identity?.Confidence,
+                Reply(new { protocol = 1, ready = true, modelLoaded = true, emotionResult, emotionOffer, emotionOutcome = emotion?.LastOutcome, emotionBackend = emotion?.Backend,
+                    emotionCpuMs = emotion?.CompletedThisPacket == true ? emotion.CpuMs : null, emotionGpuMs = emotion?.CompletedThisPacket == true ? emotion.GpuMs : null,
+                    emotionGpuStatus = emotion?.CompletedThisPacket == true ? emotion.GpuStatus : null, speaker = identity?.Name, confidence = identity?.Confidence,
                     reference = identity?.FromReferenceBank == true, backend = extractor.Backend, inferenceMs,
                     referenceSamples = identity?.ReferenceSamples, learnedSamples, learnedCharacter, matchStatus, best, runnerUp,
                     enrollmentStatus, pendingSamples, windowMs, windowEnd, profileIssues, characterPitch, pitchCharacter });
@@ -296,8 +304,7 @@ internal static class IsolatedSpeakerWorker
                         var result = gta && !shortEnrollment ? references.Match(vector, allowRefinement: !external,
                             Environment.TickCount64, supplemental: external ? learned : null,
                             observe: (status, first, second) => (matchStatus, best, runnerUp) = (status, first, second)) : null;
-                        if (external && gta && !shortEnrollment && windowLabel is { } emotionLabel && result?.Name == emotionLabel)
-                            emotion?.Offer(samples.AsSpan(0, count), emotionLabel, windowUtterance, packet.Scope);
+
                         if (external && gta && learnedModel is not null && windowLabel is { } label &&
                             attempted.Count < 16384 && attempted.Add((label, windowUtterance)))
                         {

@@ -34,6 +34,14 @@ internal sealed class SpeakerCueContinuity
             return default;
         }
 
+        if (!confirmed && !DialogueOcr.IsSameTurn(caption, text))
+        {
+            caption = text;
+            confirmedAt = now;
+            candidate = null;
+            cueId++;
+            return default;
+        }
         if (!confirmed || DialogueOcr.IsSameTurn(caption, text) ||
             DialogueOcr.IsUnlabelledFragment(text[(text.IndexOf(':') + 1)..], caption))
         {
@@ -45,7 +53,12 @@ internal sealed class SpeakerCueContinuity
             candidate = null;
             cueId++;
         }
-        else candidate = text;
+        else
+        {
+            candidate = text;
+            confirmedAt = now;
+            return default; // Do not attach a new line to the prior utterance while it is unconfirmed.
+        }
         confirmedAt = now;
         confirmed = true;
         return (name, cueId);

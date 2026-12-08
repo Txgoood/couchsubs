@@ -378,6 +378,17 @@ internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
                     }
                     using var document = JsonDocument.Parse(response);
                     var reply = document.RootElement;
+                    // Report every attempt and completion, including rejected or stale inference.
+                    if (reply.TryGetProperty("emotionOffer", out var offer) && offer.ValueKind == JsonValueKind.String)
+                        CouchSubs.Core.LiveDiagnostics.Record("emotion.offer", source: offer.GetString());
+                    if (reply.TryGetProperty("emotionOutcome", out var outcome) && outcome.ValueKind == JsonValueKind.String)
+                        CouchSubs.Core.LiveDiagnostics.Record("emotion.outcome", source: outcome.GetString());
+                    if (reply.TryGetProperty("emotionCpuMs", out var cpuTime) && cpuTime.ValueKind == JsonValueKind.Number && cpuTime.TryGetDouble(out var cpuMs))
+                        CouchSubs.Core.LiveDiagnostics.Record("emotion.inference", cpuMs, "CPU");
+                    if (reply.TryGetProperty("emotionGpuMs", out var gpuTime) && gpuTime.ValueKind == JsonValueKind.Number && gpuTime.TryGetDouble(out var gpuMs))
+                        CouchSubs.Core.LiveDiagnostics.Record("emotion.inference", gpuMs, "DirectML");
+                    if (reply.TryGetProperty("emotionGpuStatus", out var gpuStatus) && gpuStatus.ValueKind == JsonValueKind.String)
+                        CouchSubs.Core.LiveDiagnostics.Record("emotion.gpu_status", source: gpuStatus.GetString());
                     if (reply.TryGetProperty("emotionResult", out var emotion) && emotion.ValueKind == JsonValueKind.Object &&
                         emotion.TryGetProperty("Character", out var ec) && ec.ValueKind == JsonValueKind.String &&
                         emotion.TryGetProperty("Emotion", out var ee) && ee.ValueKind == JsonValueKind.String &&
@@ -397,12 +408,7 @@ internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
                                         originalEmotion = value;
                                 }
                                 CouchSubs.Core.LiveDiagnostics.Record("speaker.original_emotion", source: ee.GetString(), score: confidenceScore, character: ec.GetString());
-                                if (reply.TryGetProperty("emotionCpuMs", out var cpuTime) && cpuTime.ValueKind == JsonValueKind.Number && cpuTime.TryGetDouble(out var cpuMs))
-                                    CouchSubs.Core.LiveDiagnostics.Record("emotion.inference", cpuMs, "CPU");
-                                if (reply.TryGetProperty("emotionGpuMs", out var gpuTime) && gpuTime.ValueKind == JsonValueKind.Number && gpuTime.TryGetDouble(out var gpuMs))
-                                    CouchSubs.Core.LiveDiagnostics.Record("emotion.inference", gpuMs, "DirectML");
-                                if (reply.TryGetProperty("emotionGpuStatus", out var gpuStatus) && gpuStatus.ValueKind == JsonValueKind.String)
-                                    CouchSubs.Core.LiveDiagnostics.Record("emotion.gpu_status", source: gpuStatus.GetString());
+
                             }
                     }
                     if (reply.TryGetProperty("pitchCharacter", out var pc) && pc.ValueKind == JsonValueKind.String &&

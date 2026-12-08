@@ -22,6 +22,11 @@ public sealed record SpokenLine(string English, string Turkish, string? Speaker 
 public static class LiveDialogueFit
 {
     public const int OutputReserveMs = 60;
+    public const int EstimateGraceMs = 650;
+    // Estimated OCR end is not an observed acoustic boundary. Only permit a small
+    // overrun when there is no known subsequent turn and the original start deadline holds.
+    public static bool FitsWithEstimateGrace(double audioMs, long endMs, long nowMs, bool nextTurnKnown) =>
+        Fits(audioMs, endMs + (nextTurnKnown ? 0 : EstimateGraceMs), nowMs);
     public const int MinimumRetryBudgetMs = 650;
 
     public static long EstimateSourceEnd(string english, long observedMs)

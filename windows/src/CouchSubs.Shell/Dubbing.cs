@@ -738,7 +738,8 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                 return;
             }
             if (pcDialogue && ready.Line.EstimatedSourceEndMs is { } sourceEnd &&
-                !LiveDialogueFit.Fits(milliseconds, sourceEnd, now))
+                !LiveDialogueFit.FitsWithEstimateGrace(milliseconds, sourceEnd, now,
+                    preparedDuringPlayback is not null || queue.Count > 0))
             {
                 // The original translation remains available as subtitles. Do not start
                 // audio that would already be out of sync, and never cut a playing turn.
@@ -746,6 +747,10 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                 RecordPcDrop(ready.Line, now - ready.SubmittedMs, "does_not_fit_estimate");
                 return;
             }
+            if (pcDialogue && ready.Line.EstimatedSourceEndMs is { } estimate &&
+                !LiveDialogueFit.Fits(milliseconds, estimate, now))
+                LiveDiagnostics.Record("dubbing.pc_estimate_grace", milliseconds + LiveDialogueFit.OutputReserveMs + now - estimate,
+                    line: ready.Line.DiagnosticId ?? LiveDiagnostics.LineKey(ready.Line.Turkish));
             if (!ready.Preview)
             {
                 PlaybackStarted?.Invoke(ready.Line);
