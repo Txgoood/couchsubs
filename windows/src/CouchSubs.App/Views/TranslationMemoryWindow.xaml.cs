@@ -62,6 +62,28 @@ public partial class TranslationMemoryWindow : Window
         ListType.IsEnabled = !writing;
     }
 
+    private async void OnImportLibrary(object sender, RoutedEventArgs e)
+    {
+        if (writing) return;
+        if (MessageBox.Show("Yalnızca kullanım hakkınız bulunan İngilizce ve Türkçe verileri seçin. İçe aktarma mevcut hazır kütüphanenin yerine geçer; kişisel hafıza korunur.", "Yerel çeviri kütüphanesi", MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
+        var en = new Microsoft.Win32.OpenFileDialog { Filter = "JSON (*.json)|*.json", Title = "İngilizce JSON (label, text)" };
+        if (en.ShowDialog(this) != true) return;
+        var tr = new Microsoft.Win32.OpenFileDialog { Filter = "TSV (*.tsv)|*.tsv", Multiselect = true, Title = "Türkçe hash + metin TSV dosyaları" };
+        if (tr.ShowDialog(this) != true) return;
+        writing = true;
+        ImportButton.IsEnabled = false;
+        UpdateButtons();
+        Status.Text = "Yerel kütüphane hazırlanıyor...";
+        try
+        {
+            var report = await controller.ImportTranslationLibraryAsync(scope, en.FileName, tr.FileNames, "User-provided; permission confirmed by user");
+            Status.Text = $"EN: {report.English} · TR: {report.Turkish} · Ortak hash: {report.Matched} · Belirsiz metin: {report.Ambiguous} · Hazır: {report.Ready} · {report.Milliseconds} ms";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+        { Status.Text = "İçe aktarma başarısız. Önceki kütüphane korundu."; }
+        finally { writing = false; ImportButton.IsEnabled = true; UpdateButtons(); }
+    }
+
     private async void OnSave(object sender, RoutedEventArgs e)
     {
         if (Entries.SelectedItem is not TranslationMemoryLine line) return;

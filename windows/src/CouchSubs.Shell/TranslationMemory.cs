@@ -40,11 +40,24 @@ public sealed partial class FileTranslationMemory : ITranslationMemory
     private readonly Dictionary<Key, TranslationMemoryLine> pending = [];
     private Snapshot snapshot = new([]);
     private bool writeScheduled;
+    private LocalTranslationLibrary library = LocalTranslationLibrary.Empty;
+    public async Task<LibraryImportReport> ImportLibraryAsync(TranslationMemoryScope scope, string json, string[] tsv, string source) 
+    {
+        await writes.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var imported = await Task.Run(() => LocalTranslationLibrary.Import(scope, json, tsv, source, path + ".library.json")).ConfigureAwait(false);
+            Volatile.Write(ref library, imported.Library);
+            return imported.Report;
+        }
+        finally { writes.Release(); }
+    }
 
     public FileTranslationMemory(string path, string? legacyPath = null)
     {
         this.path = Path.GetFullPath(path);
         this.legacyPath = legacyPath;
+        library = LocalTranslationLibrary.Load(this.path + ".library.json");
         try { snapshot = new Snapshot(Read()); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -62,12 +75,14 @@ public sealed partial class FileTranslationMemory : ITranslationMemory
     {
         var current = Volatile.Read(ref snapshot);
         var key = Key.For(scope, source);
-        if ((current.Lines.TryGetValue(key, out var line) || current.Equivalent.TryGetValue(key.Equivalent(), out line)) &&
-            !line.Excluded && (!manualOnly || line.AutomaticallySavedAt is null))
+        var found = current.Lines.TryGetValue(key, out var line) || current.Equivalent.TryGetValue(key.Equivalent(), out line);
+        if (found && line is not null)
         {
-            translation = line.Translation;
-            return true;
+            if (line.Excluded) { translation = ""; return false; }
+            if (line.AutomaticallySavedAt is null) { translation = line.Translation; return true; }
         }
+        if (!manualOnly && Volatile.Read(ref library).TryGet(scope, source, out translation)) return true;
+        if (!manualOnly && found && line is not null) { translation = line.Translation; return true; }
         translation = "";
         return false;
     }

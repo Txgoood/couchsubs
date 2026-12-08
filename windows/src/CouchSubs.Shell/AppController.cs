@@ -1607,6 +1607,9 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
     private ITextTranslator WithMemory(ITextTranslator translator, TranslationMemoryScope scope) =>
         services.TranslationMemory is { } memory ? new MemoryTranslator(translator, memory, scope) : translator;
 
+    public Task<LibraryImportReport> ImportTranslationLibraryAsync(TranslationMemoryScope scope, string json, string[] tsv, string source) =>
+        services.TranslationMemory is FileTranslationMemory memory ? memory.ImportLibraryAsync(scope, json, tsv, source) : throw new InvalidOperationException();
+
     public bool HasTranslationMemory => services.TranslationMemory is not null;
 
     public TranslationMemoryScope CurrentTranslationMemoryScope => new(GameCastLibrary.Normalize(settings.Dubbing.ActiveGame),

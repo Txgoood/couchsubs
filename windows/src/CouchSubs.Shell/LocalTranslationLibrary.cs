@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+using System.Diagnostics;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using CouchSubs.Core.Dubbing;
+
+namespace CouchSubs.Shell;
+
+public sealed record LibraryImportReport(int English, int Turkish, int Matched, int Ambiguous, int Ready, long Milliseconds);
+internal sealed class LocalTranslationLibrary
+{
+    private sealed record Entry(string Label, string Text);
+    private sealed record Stored(TranslationMemoryScope Scope, string Source, Dictionary<string,string> Lines);
+    private readonly Stored? stored;
+    private LocalTranslationLibrary(Stored? stored) => this.stored = stored;
+    public static LocalTranslationLibrary Empty { get; } = new(null);
+    private static string ScopeGame(string game) => GameCastLibrary.Normalize(game).ToUpperInvariant();
+    private static string Normalize(string text) => text.ReplaceLineEndings("\n").Trim().Replace('’', '\'').Replace('‘', '\'').Replace('“', '"').Replace('”', '"').Replace("…", "...").ToUpperInvariant();
+    private static string? Hash(string? s)
+    {
+        if (s is null) return null;
+        s = s.Trim();
+        if (s.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) s = s[2..];
+        return s.Length == 8 && s.All(Uri.IsHexDigit) ? s.ToLowerInvariant() : null;
+    }
+    private static string Unescape(string s) => Regex.Replace(s, @"\\(t|n|\\)", m => m.Groups[1].Value switch { "t" => "\t", "n" => "\n", _ => "\\" });
+    private static bool Safe(string s) => !string.IsNullOrWhiteSpace(s) && s.Length <= 4096 && !s.Contains('\0') && !s.Contains('~') && s.Any(char.IsLetter);
+    public bool TryGet(TranslationMemoryScope scope, string source, out string translation)
+    {
+        translation = "";
+        if (stored is null || ScopeGame(stored.Scope.Game) != ScopeGame(scope.Game) ||
+            !string.Equals(stored.Scope.SourceLanguage, scope.SourceLanguage, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(stored.Scope.TargetLanguage, scope.TargetLanguage, StringComparison.OrdinalIgnoreCase)) return false;
+        if (!stored.Lines.TryGetValue(Normalize(source), out var value)) return false;
+        translation = value;
+        return true;
+    }
+    public static LocalTranslationLibrary Load(string path)
+    {
+        try
+        {
+            using var f = File.OpenRead(path);
+            var value = JsonSerializer.Deserialize<Stored>(f);
+            return value is null || value.Scope is null || value.Lines is null ? Empty : new(value);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return Empty; }
+    }
+    public static (LocalTranslationLibrary Library, LibraryImportReport Report) Import(TranslationMemoryScope scope, string json, string[] files, string source, string destination)
+    {
+        var watch = Stopwatch.StartNew();
+        var tr = new Dictionary<string,string>(StringComparer.Ordinal);
+        var badTr = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in files)
+        foreach (var line in File.ReadLines(file))
+        {
+            var cols = line.Split('\t');
+            if (cols.Length is not (2 or 3) || Hash(cols[0]) is not {} h) continue;
+            var value = Unescape(cols[^1]);
+            if (string.IsNullOrWhiteSpace(value)) continue;
+            if (tr.TryGetValue(h, out var old) && old != value) badTr.Add(h);
+            else tr.TryAdd(h,value);
+        }
+        var en = new Dictionary<string,string>(StringComparer.Ordinal);
+        var badEn = new HashSet<string>(StringComparer.Ordinal);
+        using (var f = File.OpenRead(json))
+        {
+            var entries = JsonSerializer.Deserialize<Entry[]>(f, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? throw new JsonException();
+            foreach (var e in entries)
+            {
+                if (e is null || Hash(e.Label) is not {} h || string.IsNullOrWhiteSpace(e.Text)) continue;
+                if (en.TryGetValue(h, out var old) && old != e.Text) badEn.Add(h);
+                else en.TryAdd(h,e.Text);
+            }
+        }
+        var lines = new Dictionary<string,string>(StringComparer.Ordinal);
+        var ambiguous = new HashSet<string>(StringComparer.Ordinal);
+        int matched = 0;
+        foreach (var (h,english) in en)
+        {
+            if (!tr.TryGetValue(h, out var turkish)) continue;
+            matched++;
+            if (!Safe(english)) continue;
+            var key = Normalize(english);
+            if (badEn.Contains(h) || badTr.Contains(h) || !Safe(turkish)) { ambiguous.Add(key); continue; }
+            if (lines.TryGetValue(key, out var old) && old != turkish) ambiguous.Add(key);
+            else lines.TryAdd(key,turkish);
+        }
+        foreach (var key in ambiguous) lines.Remove(key);
+        if (lines.Count == 0) throw new InvalidOperationException("No usable translations");
+        var stored = new Stored(scope, source, lines);
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(destination))!);
+        var temp = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var f = File.Create(temp)) JsonSerializer.Serialize(f,stored);
+            File.Move(temp,destination,true);
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+        return (new(stored),new(en.Count,tr.Count,matched,ambiguous.Count,lines.Count,watch.ElapsedMilliseconds));
+    }
+}

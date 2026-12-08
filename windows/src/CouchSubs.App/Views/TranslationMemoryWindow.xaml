@@ -19,6 +19,7 @@
         </StackPanel>
         <DockPanel Grid.Row="1" Margin="0,0,0,8">
             <Button DockPanel.Dock="Right" Content="Listeyi yenile" Click="OnRefresh" />
+            <Button x:Name="ImportButton" DockPanel.Dock="Right" Content="Kütüphane aktar" Click="OnImportLibrary" Margin="0,0,8,0" />
             <ComboBox x:Name="ListType" Width="195" HorizontalAlignment="Left" SelectedIndex="0"
                       AutomationProperties.Name="Çeviri listesi" SelectionChanged="OnListTypeChanged">
                 <ComboBoxItem Content="Son çeviriler" />
