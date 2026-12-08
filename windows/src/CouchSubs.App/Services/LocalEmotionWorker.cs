@@ -26,7 +26,8 @@ internal sealed class LocalEmotionWorker : IDisposable
     public static LocalEmotionWorker? TryOpen()
     {
         var path = Environment.GetEnvironmentVariable("COUCHSUBS_EMOTION_ONNX");
-        if (string.IsNullOrWhiteSpace(path)) return null;
+        if (string.IsNullOrWhiteSpace(path)) path = Path.Combine(AppContext.BaseDirectory, "emotion", "model.onnx");
+        if (!File.Exists(path)) return null;
         InferenceSession? session = null;
         try
         {

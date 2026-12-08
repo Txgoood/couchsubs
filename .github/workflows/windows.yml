@@ -300,6 +300,17 @@ jobs:
           COUCHSUBS_SPEAKER_SMOKE_MODEL: ${{ github.workspace }}/publish/CouchSubs/speaker/3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx
         run: dotnet test windows/tests/CouchSubs.Shell.Tests/CouchSubs.Shell.Tests.csproj -c Release --no-build --filter "FullyQualifiedName~SherpaSpeakerTests.BundledSpeakerModelInitializesWithoutGameAudio"
 
+      - name: Duygu ONNX modeli doğrulama ve gerçek konuşma testi
+        shell: pwsh
+        run: |
+          python -m pip install numpy scipy onnxruntime
+          python tools/emotion/package_and_test.py publish/CouchSubs/emotion
+          if ($LASTEXITCODE -ne 0) { throw "Emotion model validation failed" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: couchsubs-emotion-test-report
+          path: emotion-test-report.json
+
       # Türkçe dublajın ses motoru (Kyutai pocket-tts, MIT): sabit sürüm, özeti denetlenir.
       - name: Dublaj ses motoru
         shell: bash
