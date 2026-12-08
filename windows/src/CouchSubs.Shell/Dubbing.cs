@@ -123,6 +123,7 @@ public interface IAutomaticSpeakerDetector
     (string Name, float Hz)? TakeAcousticMatch() => null;
     void ConfigureExternalSource(bool enabled) { }
     void ObserveSubtitle(string? speaker, int utterance, long now) { }
+    OriginalEmotionResult? OriginalEmotionFor(string character, int turn, long now) => null;
     AiPerformanceSnapshot Statistics => default;
     SpeakerIdentityResult Latest { get; }
     void Start();
@@ -225,6 +226,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
     private readonly ExpressiveDeliveryGuard expressiveGuard = new();
     private readonly ExpressiveTurnPlanner expressivePlanner = new();
     public GameProsodyMeter? Prosody { get; set; }
+    public Func<string, int, long, OriginalEmotionResult?>? OriginalEmotionFor { get; set; }
     public INeuralSpeechDetector? NeuralSpeech { get; set; }
     public DubbingEmotionMode EmotionMode { get; set; } = DubbingEmotionMode.Balanced;
     public bool ExpressiveSafety { get; set; } = false;
@@ -338,6 +340,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                 {
                     English = $"{current.English} {line.English}",
                     Turkish = $"{current.Turkish} {line.Turkish}",
+                    OriginalTurn = null,
                 };
         }
         return turns;
@@ -606,6 +609,19 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
             if (ExpressiveSafety && Engine != DubbingEngine.Fast)
                 emotion = expressivePlanner.Resolve(line, emotion, EmotionMode, Environment.TickCount64, allowCarry);
         }
+        // Never wait for inference: only use a fresh result for this exact named OCR turn.
+        OriginalEmotionResult? original = null;
+        if (preview is null && Engine != DubbingEngine.Fast && EmotionMode is DubbingEmotionMode.Acoustic or DubbingEmotionMode.Neural &&
+            line.OriginalTurn is int turn && line.Speaker is { } named &&
+            GtaCharacterCatalog.MatchSpeaker(named) is { } canonical)
+            original = OriginalEmotionFor?.Invoke(canonical, turn, Environment.TickCount64);
+        var delivery = OriginalEmotionDelivery.Resolve(line, original, Environment.TickCount64);
+        if (delivery is { } selected)
+        {
+            emotion = selected.Tag;
+            LiveDiagnostics.Record("dubbing.original_emotion_applied", source: original!.Emotion, score: original.Score,
+                character: original.Character, line: line.DiagnosticId ?? LiveDiagnostics.LineKey(line.Turkish));
+        }
         var text = SpeechText.Prepare(line.Turkish, emotion);
         var url = new Uri($"http://127.0.0.1:{serverPort()}/voices/{voice.FileName()}.wav");
         return TrackSynth<ReadySpeech?>(async engine =>
@@ -616,6 +632,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                 var timer = Stopwatch.StartNew();
                 var result = (await engine.SynthesizeAsync(text, url, token)).Tightened()
                     .WithVoiceRate(voice.PlaybackRate()).SoftEdges();
+                if (delivery is { } style) result = OriginalEmotionDelivery.ApplyEnvelope(result, style);
                 if (preview is null && FinishCurrentLine && Output == DubbingOutput.Computer &&
                     line.EstimatedSourceEndMs is { } sourceEnd && number == Generation)
                 {
@@ -628,6 +645,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                         {
                             var candidate = (await engine.SynthesizeAsync(SpeechText.Prepare(shorter, emotion), url, token))
                                 .Tightened().WithVoiceRate(voice.PlaybackRate()).SoftEdges();
+                            if (delivery is { } retryStyle) candidate = OriginalEmotionDelivery.ApplyEnvelope(candidate, retryStyle);
                             if (candidate.Samples.Length > 0 && candidate.Duration < result.Duration)
                             {
                                 result = candidate;

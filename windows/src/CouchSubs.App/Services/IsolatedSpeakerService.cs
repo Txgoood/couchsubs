@@ -55,6 +55,13 @@ internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
     private Task? task;
     private SpeakerIdentityResult latest = new(null, SpeakerIdentitySource.Uncertain, 0);
     private long latestAt;
+    private OriginalEmotionResult? originalEmotion;
+    public OriginalEmotionResult? OriginalEmotionFor(string character, int turn, long now)
+    {
+        lock (gate)
+            return external && subtitle.Name == character && subtitle.Utterance == turn &&
+                originalEmotion is { } value && OriginalEmotionPolicy.Current(value, scope, character, turn, now) ? value : null;
+    }
     private string game = "Genel";
     private long scope;
     private bool external;
@@ -69,6 +76,7 @@ internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
     {
         lock (gate)
         {
+            originalEmotion = null;
             external = enabled;
             subtitle = default;
             lastCaptureReport = Environment.TickCount64;
@@ -82,6 +90,7 @@ internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
         {
             if (!external) return;
             if (speaker is not null && speaker != subtitle.Name) latestAt = 0;
+            if (subtitle.Name != speaker || subtitle.Utterance != utterance) originalEmotion = null;
             subtitle = (speaker, utterance, now);
         }
     }
@@ -96,6 +105,7 @@ internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
         var selected = GameSpeakerMemory.NormalizeGame(name);
         lock (gate)
         {
+            originalEmotion = null;
             game = selected;
             acousticMatches.Clear();
             subtitle = default;
@@ -377,7 +387,17 @@ internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
                         lock (gate)
                             if (frame.Scope == scope && external && !token.IsCancellationRequested &&
                                 subtitle.Name == ec.GetString() && subtitle.Utterance == emotionTurn)
+                            {
+                                if (emotion.TryGetProperty("At", out var at) && at.TryGetInt64(out var capturedAt) &&
+                                    emotion.TryGetProperty("Scope", out var sc) && sc.TryGetInt64(out var resultScope) &&
+                                    ec.GetString() is { } character && ee.GetString() is { } mood)
+                                {
+                                    var value = new OriginalEmotionResult(character, emotionTurn, resultScope, mood, confidenceScore, capturedAt);
+                                    if (OriginalEmotionPolicy.Current(value, scope, character, emotionTurn, Environment.TickCount64))
+                                        originalEmotion = value;
+                                }
                                 CouchSubs.Core.LiveDiagnostics.Record("speaker.original_emotion", source: ee.GetString(), score: confidenceScore, character: ec.GetString());
+                            }
                     }
                     if (reply.TryGetProperty("pitchCharacter", out var pc) && pc.ValueKind == JsonValueKind.String &&
                         reply.TryGetProperty("characterPitch", out var hz) && hz.ValueKind == JsonValueKind.Number && hz.TryGetSingle(out var pitch) &&

@@ -12,6 +12,7 @@ namespace CouchSubs.Core.Dubbing;
 public sealed record SpokenLine(string English, string Turkish, string? Speaker = null, bool NewTurn = false)
 {
     public bool IdentifiedByAudio { get; init; }
+    public int? OriginalTurn { get; init; }
     public int? DiagnosticId { get; init; }
     public long? PlayBeforeMs { get; init; }
     public long? EstimatedSourceEndMs { get; init; }

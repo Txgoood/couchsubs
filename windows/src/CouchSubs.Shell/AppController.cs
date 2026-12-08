@@ -2501,6 +2501,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
             FinishCurrentLine = settings.Source == GameSource.Pc,
             SmartTiming = settings.Dubbing.SmartTiming,
             Prosody = gameProsody,
+            OriginalEmotionFor = (name, turn, now) => services.SpeakerDetector?.OriginalEmotionFor(name, turn, now),
             NeuralSpeech = services.NeuralSpeech,
             Output = settings.Source == GameSource.Pc ? DubbingOutput.Computer : settings.Dubbing.Output,
         };

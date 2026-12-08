@@ -17,7 +17,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
     // a few earlier requests for speech without putting stale text on screen.
     private CancellationTokenSource? latestTranslation;
     private sealed record PendingDialogue(int Number, string Source, long Deadline, long ObservedMs,
-        CancellationTokenSource Cancellation)
+        CancellationTokenSource Cancellation, int? OriginalTurn = null)
     {
         public bool Completed { get; set; }
         public string? Translation { get; set; }
@@ -171,9 +171,10 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
             var speechEligible = DialogueTextFilter.CanSpeak(dialogue.Text, detected, seenAgain);
             LogSource(speechEligible ? dialogue.Text : "", capturedAt);
             previousSpeechReading = observed;
+            (string? Name, int Id) cue = default;
             if (SpeakerObservation is { } observe)
             {
-                var cue = speakerCue.Observe(dialogue.Text, capturedAt);
+                cue = speakerCue.Observe(dialogue.Text, capturedAt);
                 observe(cue.Name, cue.Id, capturedAt);
             }
             var alreadyDispatched = speechEligible && recentSpeech &&
@@ -217,7 +218,9 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
                                 Interlocked.Increment(ref droppedDialogue);
                                 LiveDiagnostics.Record("dubbing.translation_dropped", line: LiveDiagnostics.LineKey(dropped.Source));
                             }
-                            pendingDialogue.Add(new(number, action.Text!, now + DialogueBudgetMilliseconds, capturedAt, tokenSource));
+                            pendingDialogue.Add(new(number, action.Text!, now + DialogueBudgetMilliseconds, capturedAt, tokenSource,
+                                cue.Name is not null && cue.Id > 0 && SubtitleDialogue.SingleCatalogSpeaker(action.Text!) == cue.Name &&
+                                DialogueOcr.IsSameTurn(action.Text!, dialogue.Text) ? cue.Id : null));
                             tokenSource.CancelAfter(DialogueBudgetMilliseconds);
                         }
                     }
@@ -296,7 +299,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
             lastDispatchedSpeech = next.Source;
             lastDispatchedSpeechSeen = now;
             DispatchSpeech(play, next.Source, next.Translation, () => CanStartSpeech(current, next.Number),
-                next.Deadline, next.ObservedMs);
+                next.Deadline, next.ObservedMs, next.OriginalTurn);
         }
     }
 
@@ -374,7 +377,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
     }
 
     private void DispatchSpeech(Action<IReadOnlyList<SpokenLine>, Func<bool>> speech, string source,
-        string translated, Func<bool> canStart, long? deadline = null, long? observedMs = null)
+        string translated, Func<bool> canStart, long? deadline = null, long? observedMs = null, int? originalTurn = null)
     {
         var lines = translator.SpokenLines(source, translated);
         if (KnownSpeaker is { } known)
@@ -391,7 +394,8 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
             ? EstimateCaptionTurnEnds(source, spoken, observed) : null;
         speech(spoken.Select((line, index) => line with
         {
-            DiagnosticId = lineId, PlayBeforeMs = deadline, EstimatedSourceEndMs = estimatedEnds?[index]
+            DiagnosticId = lineId, PlayBeforeMs = deadline, EstimatedSourceEndMs = estimatedEnds?[index],
+            OriginalTurn = spoken.Count == 1 && line.Speaker is not null ? originalTurn : null
         }).ToArray(), canStart);
     }
 
