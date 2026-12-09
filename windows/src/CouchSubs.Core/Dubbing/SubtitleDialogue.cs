@@ -97,7 +97,13 @@ public static partial class SubtitleDialogue
     {
         var folded = string.Concat(label.Normalize(NormalizationForm.FormD).Where(c =>
             CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark));
-        return folded.Equals("local", StringComparison.OrdinalIgnoreCase) ? "Local" : label;
+        var compact = string.Concat(folded.Where(char.IsLetter)).ToUpperInvariant();
+        if (!label.Any(char.IsDigit))
+        {
+            if (compact is "LOCAL" or "LDCAL") return "Local";
+            if (compact is "STAFFMEMBER" or "STAFFMEMBE" or "STAFFMEMBERS") return "Staff Member";
+        }
+        return label;
     }
 
     private static bool LooksLikeSpeaker(string name)

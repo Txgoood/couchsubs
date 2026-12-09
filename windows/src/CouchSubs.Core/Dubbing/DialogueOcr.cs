@@ -5,7 +5,7 @@ namespace CouchSubs.Core.Dubbing;
 
 internal static partial class DialogueOcr
 {
-    [GeneratedRegex(@"^[\s.'’""•\-–—]*(?:(?:E|V)\s+)?(?<name>Jason|Jasen|Lucia|Andrew|Aypdrew|Amdrew|Afygrew|gAndrew|Shirley|Shifley|Snirley|Shi[?i]ley|Mand[yv]|Mapdy|Mäh['’]dy|Måödy|Locals?|Worker|Staff Member)\s*(?::|[•.]\s*[•.])\s*(?<body>\S.*)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^[\s.'’""•\-–—]*(?:(?:E|V)\s+)?(?<name>Jason|Jasen|Lucia|Andrew|Aypdrew|Amdrew|Afygrew|gAndrew|Shirley|Shifley|Snirley|Shi[?i]ley|Mand[yv]|Mapdy|Mäh['’]dy|Måödy|Locals?|Worker|Staff\s+Mem\s*bers?|Staff\s+Membe|Staff\s+Member|Member)\s*(?::|[•.]\s*[•.])\s*(?<body>\S.*)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex KnownLabel();
 
     [GeneratedRegex(@"^Localr\s+(?=\p{Lu})", RegexOptions.CultureInvariant)]
@@ -21,6 +21,8 @@ internal static partial class DialogueOcr
         {
             "aypdrew" or "amdrew" or "afygrew" or "gandrew" => "Andrew",
             "jasen" => "Jason",
+            "member" => "Member",
+            _ when VoiceCast.GenericSpeakerGroup(name) is not null && name.StartsWith("Staff", StringComparison.OrdinalIgnoreCase) => "Staff Member",
             "shirley" or "shifley" or "snirley" or "shi?ley" or "shiiley" => "Shirley",
             _ => VoiceCast.IsMandyAlias(name) || name.Equals("Mandy", StringComparison.OrdinalIgnoreCase) ? "Mandy" : name
         };
@@ -55,6 +57,7 @@ internal static partial class DialogueOcr
 
     private static (string Name, string Body) SplitTurn(string line)
     {
+        line = CleanLabel(line);
         var separator = line.IndexOf(':');
         return separator is > 0 and <= 28
             ? (TextMatch.Normalize(line[..separator]), TextMatch.Normalize(line[(separator + 1)..]))

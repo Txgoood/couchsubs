@@ -68,6 +68,22 @@ public sealed class GtaCharacterCatalogTests
         Assert.Equal(202, cast.Assignments.Count);
     }
 
+    [Theory]
+    [InlineData("Staff Mem ber: Ready?", "Staff Member: Hazır mısın?", "Staff Member")]
+    [InlineData("Staff Membe: Ready?", "Staff Member: Hazır mısın?", "Staff Member")]
+    [InlineData("Member: Ready?", "Member: Hazır mısın?", "Member")]
+    public void GenericOcrLabelsDoNotCreateNamedCharacterProfiles(string source, string target, string expected)
+    {
+        var line = Assert.Single(SubtitleDialogue.Parse(source, target));
+        Assert.Equal(expected, line.Speaker);
+        Assert.Equal("Hazır mısın?", line.Turkish);
+        var cast = VoiceCast.CreateGtaCatalogCast();
+        cast.VoiceFor(line, out var assigned);
+        Assert.False(assigned);
+        Assert.Equal(202, cast.Assignments.Count);
+        Assert.Null(SubtitleDialogue.SingleCatalogSpeaker(source));
+    }
+
     [Fact]
     public void CatalogReadsAnExactMixedCaseSpeakerLabelAndKeepsTheSpokenText()
     {

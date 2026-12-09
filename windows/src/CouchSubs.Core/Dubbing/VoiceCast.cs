@@ -147,7 +147,7 @@ public sealed class VoiceCast
             "WOMAN" or "WOMEN" or "FEMALE" or "OLDWOMAN" or "GIRL" or "FEMALEVOICE" => CharacterGroup.Female,
             "WORKER" or "WORKERS" or "VORKER" or "WOIKERS" or "LOCAL" or "LOCALS" or "LDCAL" or
             "TOURIST" or "TOURISTS" or "STAFFMEMBER" or "STAFFMEMBERS" or "STAFFMEMBE" or
-            "STAFF" or "CIVILIAN" or "CIVILIANS" or "PEDESTRIAN" or "PEDESTRIANS" or
+            "STAFF" or "MEMBER" or "CIVILIAN" or "CIVILIANS" or "PEDESTRIAN" or "PEDESTRIANS" or
             "CUSTOMER" or "CUSTOMERS" or "CLERK" or "SHOPKEEPER" or "CASHIER" or
             "GUNSMITH" or "GUNSTORECLERK" or "UNKNOWN" or "UNKNOWNSPEAKER" or "IN" or "INSPANISH"
                 => CharacterGroup.Unknown,
