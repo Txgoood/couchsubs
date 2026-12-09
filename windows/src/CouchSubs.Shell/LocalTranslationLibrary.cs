@@ -62,18 +62,25 @@ internal sealed class LocalTranslationLibrary
         }
         var en = new Dictionary<string,string>(StringComparer.Ordinal);
         var badEn = new HashSet<string>(StringComparer.Ordinal);
+        var ambiguous = new HashSet<string>(StringComparer.Ordinal);
         using (var f = File.OpenRead(json))
         {
             var entries = JsonSerializer.Deserialize<Entry[]>(f, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? throw new JsonException();
             foreach (var e in entries)
             {
                 if (e is null || Hash(e.Label) is not {} h || string.IsNullOrWhiteSpace(e.Text)) continue;
-                if (en.TryGetValue(h, out var old) && old != e.Text) badEn.Add(h);
-                else en.TryAdd(h,e.Text);
+                if (en.TryAdd(h, e.Text)) continue;
+                var old = en[h];
+                if (old == e.Text) continue;
+                // Keep every candidate key: another clean hash must not restore an
+                // ambiguous spelling once the original hash joins to a translation.
+                bool firstConflict = badEn.Add(h);
+                if (!tr.ContainsKey(h)) continue;
+                if (firstConflict && Safe(old)) ambiguous.Add(Normalize(old));
+                if (Safe(e.Text)) ambiguous.Add(Normalize(e.Text));
             }
         }
         var lines = new Dictionary<string,string>(StringComparer.Ordinal);
-        var ambiguous = new HashSet<string>(StringComparer.Ordinal);
         int matched = 0;
         foreach (var (h,english) in en)
         {

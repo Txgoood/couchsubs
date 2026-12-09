@@ -3,10 +3,11 @@
 using CouchSubs.Core;
 using CouchSubs.Core.LgTv;
 using CouchSubs.RemotePlay;
+using Xunit.Abstractions;
 
 namespace CouchSubs.Shell.Tests;
 
-public sealed class TranslationMemoryTests : IDisposable
+public sealed class TranslationMemoryTests(ITestOutputHelper outputHelper) : IDisposable
 {
     private readonly string folder = Path.Combine(Path.GetTempPath(), $"couchsubs-memory-{Guid.NewGuid():N}");
     private string FilePath => Path.Combine(folder, "memory.json");
@@ -169,11 +170,28 @@ public sealed class TranslationMemoryTests : IDisposable
         Assert.Equal("Sentetik çeviri 302000.", translated);
         Assert.False(memory.TryGet(Gta with { Game = "Other" }, "Synthetic source 302000.", out _));
         Assert.False(memory.TryGetManual(Gta, "Synthetic source 302000.", out _));
-        Assert.True(new FileTranslationMemory(FilePath).TryGet(Gta, "Synthetic source 302000.", out _));
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        for (int i = 0; i < 10000; i++)
-            Assert.True(memory.TryGet(Gta, $"Synthetic source {i}.", out _));
-        Console.WriteLine($"LOCAL_LIBRARY_BENCH import_ms={report.Milliseconds} lookup_10000_ms={watch.ElapsedMilliseconds}");
+        var reopened = new FileTranslationMemory(FilePath);
+        var reopenedHit = reopened.TryGet(Gta, "Synthetic source 302000.", out var reopenedText);
+        var coldOpenMs = watch.Elapsed.TotalMilliseconds;
+        Assert.True(reopenedHit);
+        Assert.Equal("Sentetik çeviri 302000.", reopenedText);
+
+        string[] queries = Enumerable.Range(0, 10000).Select(i => $"Synthetic source {i}.").ToArray();
+        foreach (var query in queries) memory.TryGet(Gta, query, out _);
+        var samples = new double[7];
+        for (int sample = 0; sample < samples.Length; sample++)
+        {
+            int hits = 0;
+            watch.Restart();
+            foreach (var query in queries)
+                if (memory.TryGet(Gta, query, out _)) hits++;
+            samples[sample] = watch.Elapsed.TotalMilliseconds;
+            Assert.Equal(queries.Length, hits);
+        }
+        Array.Sort(samples);
+        outputHelper.WriteLine(FormattableString.Invariant(
+            $"LOCAL_LIBRARY_BENCH entries={report.Ready} import_and_write_ms={report.Milliseconds} cold_open_and_lookup_ms={coldOpenMs:F3} warm_lookup_10000_p50_ms={samples[3]:F3} warm_lookup_10000_min_ms={samples[0]:F3} warm_lookup_10000_max_ms={samples[^1]:F3}"));
     }
 
     [Fact]
@@ -195,6 +213,25 @@ public sealed class TranslationMemoryTests : IDisposable
         await File.WriteAllTextAsync(json, "broken");
         await Assert.ThrowsAsync<System.Text.Json.JsonException>(() => memory.ImportLibraryAsync(Gta, json, [tsv], "synthetic test"));
         Assert.True(memory.TryGet(Gta, "Safe.", out _));
+    }
+
+    [Fact]
+    public async Task AllSourceAliasesOfAConflictingHashAreExcluded()
+    {
+        Directory.CreateDirectory(folder);
+        var json = Path.Combine(folder, "en.json");
+        var tsv = Path.Combine(folder, "tr.tsv");
+        await File.WriteAllTextAsync(json, """
+        [{"label":"00000001","text":"First."},{"label":"00000001","text":"Wait."},{"label":"00000002","text":"Wait."},{"label":"00000003","text":"Safe."}]
+        """);
+        await File.WriteAllTextAsync(tsv, "00000001\tDur.\n00000002\tBekle.\n00000003\tGüvenli.");
+        var memory = new FileTranslationMemory(FilePath);
+        var report = await memory.ImportLibraryAsync(Gta, json, [tsv], "synthetic test");
+        Assert.Equal(2, report.Ambiguous);
+        Assert.Equal(1, report.Ready);
+        Assert.False(memory.TryGet(Gta, "First.", out _));
+        Assert.False(memory.TryGet(Gta, "Wait.", out _));
+        Assert.True(new FileTranslationMemory(FilePath).TryGet(Gta, "Safe.", out _));
     }
 
     private static AppController MakePaired(FakeServices services)

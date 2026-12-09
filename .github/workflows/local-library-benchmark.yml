@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Local translation library benchmark
+
+on:
+  push:
+    branches: [bench/library-build212]
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Measure synthetic import, cold reopen and warm lookups
+        shell: pwsh
+        run: |
+          dotnet test windows/tests/CouchSubs.Shell.Tests/CouchSubs.Shell.Tests.csproj -c Release `
+            --filter 'FullyQualifiedName~TranslationMemoryTests' `
+            --logger 'console;verbosity=detailed' | Tee-Object -FilePath benchmark.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $result = Select-String -Path benchmark.log -Pattern 'LOCAL_LIBRARY_BENCH ' | Select-Object -Last 1
+          if (-not $result) { throw 'Synthetic benchmark result was not captured.' }
+          $result.Line.Trim() | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
