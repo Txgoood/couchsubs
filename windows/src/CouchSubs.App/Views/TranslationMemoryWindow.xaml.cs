@@ -36,7 +36,7 @@ public partial class TranslationMemoryWindow : Window
         if (ListType.SelectedIndex == 2)
         {
             var stats = controller.LibraryStatistics(scope);
-            Status.Text = $"Hazır: {stats.Count:N0} · İsabet: {stats.Hits:N0} · Bulunamadı: {stats.Misses:N0} · Belirsiz: {stats.Ambiguous:N0} · Sayfa: {pageOffset / 200 + 1}";
+            Status.Text = $"Hazır: {stats.Count:N0} · Tam: {stats.Hits-stats.FormattingHits:N0} · Biçim: {stats.FormattingHits:N0} · Belirsiz: {stats.Ambiguous:N0} · Bulunamadı: {stats.Misses:N0}\nKişisel: {stats.ManualHits:N0} · Öğrenilmiş: {stats.AutomaticHits:N0} · Model isteği: {stats.FallbackRequests:N0} · Hariç: {stats.ExcludedLookups:N0} · Sayfa: {pageOffset / 200 + 1}";
         }
         UpdateButtons();
     }

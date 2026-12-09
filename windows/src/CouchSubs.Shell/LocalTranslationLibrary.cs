@@ -10,6 +10,10 @@ public sealed record LibraryImportReport(int English, int Turkish, int Matched, 
 public sealed record LibraryStats(int Count, long Hits, long Misses, long Ambiguous)
 {
     public long FormattingHits { get; init; }
+    public long ManualHits { get; init; }
+    public long AutomaticHits { get; init; }
+    public long FallbackRequests { get; init; }
+    public long ExcludedLookups { get; init; }
 }
 internal sealed class LocalTranslationLibrary
 {

@@ -1813,6 +1813,11 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
                     LiveDiagnostics.Record("screen.map_header_memory.hit", Stopwatch.GetElapsedTime(cacheStart).TotalMilliseconds);
                     post(() => ShowResults(cachedHeader, complete: false));
                 }
+                var reuseHeader = cachedHeader is not null && quickRead && regions is null && IsCurrentScan() && IsCurrentScreen(frame);
+                IReadOnlyList<CropRegion>? scanRegions = reuseHeader ? [new CropRegion(.18, 1, 0, 1)] : regions;
+                if (reuseHeader) LiveDiagnostics.Record("screen.map_header_ocr_skipped");
+                IReadOnlyList<ScreenTranslation.Item> MergeHeader(IReadOnlyList<ScreenTranslation.Item> items) =>
+                    reuseHeader ? ScreenTranslation.MergeOverlayItems(items, cachedHeader!) : items;
                 var nextProgress = 0L;
                 var results = await ScreenTranslation.TranslateOverlayAsync(
                     frame, reader, translator, subtitleRegion, progress: items =>
@@ -1820,11 +1825,11 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
                         var ticks = Environment.TickCount64;
                         if (ticks < nextProgress) return;
                         nextProgress = ticks + 120;
-                        post(() => ShowResults(items, complete: false));
+                        post(() => ShowResults(MergeHeader(items), complete: false));
                     },
                     cancellationToken: cancellation, isCurrent: IsCurrentScan,
                     englishToTurkish: englishToTurkish, currentSubtitle: CurrentSubtitle,
-                    isRegionCurrent: box => IsCurrentTextRegion(frame, box), regions: regions,
+                    isRegionCurrent: box => IsCurrentTextRegion(frame, box), regions: scanRegions,
                     waitForModel: WaitForDialogueAsync, quickRead: quickRead,
                     stableText: (text, box) => stability.CanShow(text, box, scanTick, englishToTurkish))
                     .ConfigureAwait(false);
@@ -1837,7 +1842,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
                         menuMemory?.Observe(frame, scope, display, subtitleRegion, confirmed);
                         menuMemory?.ObserveMapHeader(frame, scope, display, subtitleRegion, confirmed);
                     }
-                    ShowResults(results, complete: true);
+                    ShowResults(MergeHeader(results), complete: true);
                 });
             }
             catch (OperationCanceledException) { }

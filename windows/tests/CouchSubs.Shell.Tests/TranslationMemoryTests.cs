@@ -13,6 +13,26 @@ public sealed class TranslationMemoryTests : IDisposable
     private static readonly TranslationMemoryScope Gta = new("GTA VI", "en", "tr");
 
     [Fact]
+    public async Task SourceCountersSeparateManualAutomaticExcludedAndFallbackByGame()
+    {
+        var memory = new FileTranslationMemory(FilePath);
+        await memory.SaveAsync(new(Gta, "Back", "Geri"));
+        memory.Record(new(Gta, "Keep moving.", "İlerle."));
+        await memory.FlushAsync();
+        await memory.RemoveAsync(Gta, "Skip");
+        Assert.True(memory.TryGet(Gta, "Back", out _));
+        Assert.True(memory.TryGet(Gta, "Keep moving.", out _));
+        Assert.False(memory.TryGet(Gta, "Skip", out _));
+        memory.RecordFallback(Gta);
+        var stats = memory.LibraryStatistics(Gta);
+        Assert.Equal(1L, stats.ManualHits);
+        Assert.Equal(1L, stats.AutomaticHits);
+        Assert.Equal(1L, stats.ExcludedLookups);
+        Assert.Equal(1L, stats.FallbackRequests);
+        Assert.Equal(0L, memory.LibraryStatistics(Gta with { Game = "Other" }).ManualHits);
+    }
+
+    [Fact]
     public async Task SavedCorrectionsSurviveOpeningTheFileAgainAndStayScoped()
     {
         var memory = new FileTranslationMemory(FilePath);

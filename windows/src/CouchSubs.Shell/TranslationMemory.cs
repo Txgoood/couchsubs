@@ -41,7 +41,17 @@ public sealed partial class FileTranslationMemory : ITranslationMemory
     private readonly Dictionary<Key, TranslationMemoryLine> pending = [];
     private Snapshot snapshot = new([]);
     private bool writeScheduled;
-    public LibraryStats LibraryStatistics(TranslationMemoryScope scope) => Volatile.Read(ref library).Stats(scope);
+    private sealed class SourceCounts { public long Manual, Automatic, Fallback, Excluded; }
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<TranslationMemoryScope, SourceCounts> sources = new();
+    private SourceCounts Counts(TranslationMemoryScope scope) => sources.GetOrAdd(Key.For(scope).Scope, _ => new());
+    internal void RecordFallback(TranslationMemoryScope scope) => Interlocked.Increment(ref Counts(scope).Fallback);
+    public LibraryStats LibraryStatistics(TranslationMemoryScope scope)
+    {
+        var stats = Volatile.Read(ref library).Stats(scope);
+        if (!sources.TryGetValue(Key.For(scope).Scope, out var c)) return stats;
+        return stats with { ManualHits = Interlocked.Read(ref c.Manual), AutomaticHits = Interlocked.Read(ref c.Automatic),
+            FallbackRequests = Interlocked.Read(ref c.Fallback), ExcludedLookups = Interlocked.Read(ref c.Excluded) };
+    }
     public IReadOnlyList<TranslationMemoryLine> SearchLibrary(TranslationMemoryScope scope, string query, int offset) => Volatile.Read(ref library).Search(scope,query,offset);
     private LocalTranslationLibrary library = LocalTranslationLibrary.Empty;
     public async Task<LibraryImportReport> ImportLibraryAsync(TranslationMemoryScope scope, string json, string[] tsv, string source) 
@@ -83,11 +93,11 @@ public sealed partial class FileTranslationMemory : ITranslationMemory
         var found = current.Lines.TryGetValue(key, out var line) || current.Equivalent.TryGetValue(key.Equivalent(), out line);
         if (found && line is not null)
         {
-            if (line.Excluded) { translation = ""; return false; }
-            if (line.AutomaticallySavedAt is null) { translation = line.Translation; return true; }
+            if (line.Excluded) { if (!manualOnly) Interlocked.Increment(ref Counts(scope).Excluded); translation = ""; return false; }
+            if (line.AutomaticallySavedAt is null) { Interlocked.Increment(ref Counts(scope).Manual); translation = line.Translation; return true; }
         }
         if (!manualOnly && Volatile.Read(ref library).TryGet(scope, source, out translation)) return true;
-        if (!manualOnly && found && line is not null) { translation = line.Translation; return true; }
+        if (!manualOnly && found && line is not null) { Interlocked.Increment(ref Counts(scope).Automatic); translation = line.Translation; return true; }
         translation = "";
         return false;
     }
@@ -289,8 +299,9 @@ internal sealed class MemoryTranslator(ITextTranslator inner, ITranslationMemory
     public Task<string> TranslateAsync(string text, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return TryGetSavedTranslation(text, out var saved)
-            ? Task.FromResult(saved) : inner.TranslateAsync(text, cancellationToken);
+        if (TryGetSavedTranslation(text, out var saved)) return Task.FromResult(saved);
+        (memory as FileTranslationMemory)?.RecordFallback(scope);
+        return inner.TranslateAsync(text, cancellationToken);
     }
 
     public IReadOnlyList<SpokenLine> SpokenLines(string source, string translation) =>
