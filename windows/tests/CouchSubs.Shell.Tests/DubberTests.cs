@@ -229,7 +229,12 @@ public class DubberTests
         var normal = new SpeechAudio(
             [.. Enumerable.Range(0, synth.SampleCount).Select(i => MathF.Sin(i * 0.1f) * 0.5f)], 24000)
             .Tightened().WithVoiceRate(dubber.Cast.Assignments["JASON"].PlaybackRate());
-        Assert.Equal(normal.WithVoiceRate(1.10).Samples.Length, SpeechAudio.FromWav(audio.LastWav).Samples.Length);
+        var playedAudio = SpeechAudio.FromWav(audio.LastWav);
+        Assert.Equal(normal.WithVoiceRate(1.15).Samples.Length, playedAudio.Samples.Length);
+        Assert.Equal(24000, playedAudio.SampleRate);
+        Assert.All(playedAudio.Samples, sample => Assert.True(float.IsFinite(sample) && Math.Abs(sample) <= 1f));
+        Assert.InRange(playedAudio.Samples.Max(sample => Math.Abs(sample)), 0.1f, 0.6f);
+        Assert.True(playedAudio.Duration < normal.Duration);
         await WaitUntil(() => dubber.LateLines == 1);
         Assert.Equal(1, audio.Played);
         Assert.Equal(0, audio.Stopped);
