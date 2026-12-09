@@ -8,6 +8,9 @@ public static class OriginalEmotionPolicy
     public const int MinimumSamples = 16000;
     public const int RetryAdditionalSamples = 6400;
     public const int MaximumAttempts = 2;
+    // Check every 100 ms of voiced audio, including the final full window.
+    public static bool ShouldOffer(int samples) =>
+        samples >= MinimumSamples && samples <= 32000 && samples % 1600 == 0;
     public static bool CanRetry(int attempts, int previousSamples, int samples, bool lowConfidence,
         long firstOfferAt, long now) =>
         attempts == 1 && lowConfidence && previousSamples >= MinimumSamples &&

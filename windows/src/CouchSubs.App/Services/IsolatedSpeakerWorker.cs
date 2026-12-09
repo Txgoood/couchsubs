@@ -244,6 +244,9 @@ internal static class IsolatedSpeakerWorker
                     quietSamples = 0;
                     references.ResetContinuity();
                 }
+                // Collect completed inference before offering more audio, so a ready result
+                // cannot block the next retry opportunity in this packet.
+                var emotionResult = emotion?.Take(packet.Scope, packet.Label, packet.Utterance);
                 string? emotionOffer = null;
                 for (var frame = 0; packet.Speech && frame < frames; frame += stride)
                 {
@@ -265,7 +268,7 @@ internal static class IsolatedSpeakerWorker
                     samples[count++] = sum / taps;
                     // Affect classification is not identity enrollment. A confirmed, single
                     // named OCR cue with contiguous voiced PCM suffices; never persist identity here.
-                    if ((count == OriginalEmotionPolicy.MinimumSamples || count == PxPlayEnrollmentWindow.MinimumSamples || count == 25600 || count == 28800) && external &&
+                    if (OriginalEmotionPolicy.ShouldOffer(count) && external &&
                         GtaReferenceSpeakerBank.AppliesTo(activeGame) && windowLabel is { } cue &&
                         cue == packet.Label && windowUtterance == packet.Utterance &&
                         GtaCharacterCatalog.MatchSpeaker(cue) == cue)
@@ -275,7 +278,8 @@ internal static class IsolatedSpeakerWorker
                     count = 0;
                     quietSamples = 0;
                 }
-                var emotionResult = emotion?.Take(packet.Scope, packet.Label, packet.Utterance);
+                if (emotionResult is null && emotion?.CompletedThisPacket != true)
+                    emotionResult = emotion?.Take(packet.Scope, packet.Label, packet.Utterance);
                 Reply(new { protocol = 1, ready = true, modelLoaded = true, emotionResult, emotionOffer, emotionOutcome = emotion?.LastOutcome, emotionBackend = emotion?.Backend,
                     emotionCpuMs = emotion?.CompletedThisPacket == true ? emotion.CpuMs : null, emotionGpuMs = emotion?.CompletedThisPacket == true ? emotion.GpuMs : null,
                     emotionGpuStatus = emotion?.CompletedThisPacket == true ? emotion.GpuStatus : null, speaker = identity?.Name, confidence = identity?.Confidence,

@@ -42,6 +42,17 @@ public sealed class OriginalEmotionPolicyTests
         Assert.False(OriginalEmotionPolicy.CanRetry(1, 16000, 25600, true, 100, 1100));
         Assert.False(OriginalEmotionPolicy.CanRetry(1, 16000, 33000, true, 100, 700));
     }
+    [Theory]
+    [InlineData(14400, false)]
+    [InlineData(16000, true)]
+    [InlineData(17600, true)]
+    [InlineData(22400, true)]
+    [InlineData(32000, true)]
+    [InlineData(33600, false)]
+    public void OffersAtBoundedAudioIntervals(int samples, bool expected)
+    {
+        Assert.Equal(expected, OriginalEmotionPolicy.ShouldOffer(samples));
+    }
     [Fact]
     public void RejectsSilenceAndShortPcm()
     {
