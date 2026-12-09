@@ -14,6 +14,10 @@ namespace CouchSubs.App;
 public partial class App : Application
 {
     private ITranslationMemory? translationMemory;
+    private System.Threading.Mutex? instance;
+    private System.Threading.EventWaitHandle? activation;
+    private System.Threading.RegisteredWaitHandle? activationWait;
+    private bool ownsInstance;
     private readonly CancellationTokenSource learning = new();
 
     protected override void OnExit(ExitEventArgs e)
@@ -21,6 +25,10 @@ public partial class App : Application
         learning.Cancel();
         try { translationMemory?.FlushAsync().GetAwaiter().GetResult(); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { }
+        activationWait?.Unregister(null);
+        activation?.Dispose();
+        if (ownsInstance) instance?.ReleaseMutex();
+        instance?.Dispose();
         base.OnExit(e);
     }
 
@@ -28,6 +36,19 @@ public partial class App : Application
     {
         base.OnStartup(e);
         var renderFolder = e.Args is ["--render-screens", var folder] ? folder : null;
+        if (renderFolder is null)
+        {
+            instance = new System.Threading.Mutex(true, @"Local\CouchSubs.Desktop.Singleton", out ownsInstance);
+            activation = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.AutoReset, @"Local\CouchSubs.Desktop.Activate");
+            if (!ownsInstance) { activation.Set(); Shutdown(); return; }
+            activationWait = System.Threading.ThreadPool.RegisterWaitForSingleObject(activation, (_, _) =>
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (MainWindow is not { } w) return;
+                    w.Show(); if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal;
+                    w.Activate();
+                })), null, -1, false);
+        }
         // Eksik bir DLL, onu kullanan yöntem derlenirken hata verir. Bu yüzden denetim ve yakalama burada, uygulamanın
         // kendi türlerine dokunan kod ise ayrı yöntemde (Start) durur.
         var missing = StartupGuard.MissingFiles(AppContext.BaseDirectory);

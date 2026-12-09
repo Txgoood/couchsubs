@@ -1610,6 +1610,10 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
     public Task<LibraryImportReport> ImportTranslationLibraryAsync(TranslationMemoryScope scope, string json, string[] tsv, string source) =>
         services.TranslationMemory is FileTranslationMemory memory ? memory.ImportLibraryAsync(scope, json, tsv, source) : throw new InvalidOperationException();
 
+    public LibraryStats LibraryStatistics(TranslationMemoryScope scope) =>
+        services.TranslationMemory is FileTranslationMemory m ? m.LibraryStatistics(scope) : new(0,0,0,0);
+    public IReadOnlyList<TranslationMemoryLine> SearchLibrary(TranslationMemoryScope scope, string query, int offset) =>
+        services.TranslationMemory is FileTranslationMemory m ? m.SearchLibrary(scope,query,offset) : [];
     public bool HasTranslationMemory => services.TranslationMemory is not null;
 
     public TranslationMemoryScope CurrentTranslationMemoryScope => new(GameCastLibrary.Normalize(settings.Dubbing.ActiveGame),

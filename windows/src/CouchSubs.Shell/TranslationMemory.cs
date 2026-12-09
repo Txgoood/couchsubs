@@ -40,6 +40,8 @@ public sealed partial class FileTranslationMemory : ITranslationMemory
     private readonly Dictionary<Key, TranslationMemoryLine> pending = [];
     private Snapshot snapshot = new([]);
     private bool writeScheduled;
+    public LibraryStats LibraryStatistics(TranslationMemoryScope scope) => Volatile.Read(ref library).Stats(scope);
+    public IReadOnlyList<TranslationMemoryLine> SearchLibrary(TranslationMemoryScope scope, string query, int offset) => Volatile.Read(ref library).Search(scope,query,offset);
     private LocalTranslationLibrary library = LocalTranslationLibrary.Empty;
     public async Task<LibraryImportReport> ImportLibraryAsync(TranslationMemoryScope scope, string json, string[] tsv, string source) 
     {

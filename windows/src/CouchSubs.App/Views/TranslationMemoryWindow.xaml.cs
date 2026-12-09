@@ -13,6 +13,7 @@ public partial class TranslationMemoryWindow : Window
     private readonly AppController controller;
     private readonly TranslationMemoryScope scope;
     private bool writing;
+    private int pageOffset;
 
     public TranslationMemoryWindow(AppController controller)
     {
@@ -25,18 +26,29 @@ public partial class TranslationMemoryWindow : Window
 
     private void RefreshEntries(string? selectSource = null)
     {
-        var entries = ListType.SelectedIndex == 1 ? controller.SavedTranslations(scope) : controller.RecentTranslations(scope);
+        var entries = ListType.SelectedIndex == 2 ? controller.SearchLibrary(scope, LibrarySearch?.Text ?? "", pageOffset)
+            : ListType.SelectedIndex == 1 ? controller.SavedTranslations(scope) : controller.RecentTranslations(scope);
         Entries.ItemsSource = entries;
         Entries.SelectedItem = entries.FirstOrDefault(line => line.Source == selectSource) ?? entries.FirstOrDefault();
         Status.Text = entries.Count == 0
             ? "Otomatik kayıt açık. Oyun sırasında görünen çeviriler burada birikir."
             : "Otomatik kayıt açık. Bir satırı seçip çevirisini düzeltebilirsin.";
+        if (ListType.SelectedIndex == 2)
+        {
+            var stats = controller.LibraryStatistics(scope);
+            Status.Text = $"Hazır: {stats.Count:N0} · İsabet: {stats.Hits:N0} · Bulunamadı: {stats.Misses:N0} · Belirsiz: {stats.Ambiguous:N0} · Sayfa: {pageOffset / 200 + 1}";
+        }
         UpdateButtons();
     }
-
+    private void OnSearch(object sender, TextChangedEventArgs e)
+    { pageOffset = 0; if (Entries is not null && ListType.SelectedIndex == 2) RefreshEntries(); }
+    private void OnNextPage(object sender, RoutedEventArgs e)
+    { if (ListType.SelectedIndex == 2 && Entries.Items.Count == 200) { pageOffset += 200; RefreshEntries(); } }
+    private void OnPreviousPage(object sender, RoutedEventArgs e)
+    { if (ListType.SelectedIndex == 2) { pageOffset = Math.Max(0,pageOffset-200); RefreshEntries(); } }
     private void OnListTypeChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (Entries is not null) RefreshEntries();
+        pageOffset = 0; if (Entries is not null) RefreshEntries();
     }
 
     private void OnRefresh(object sender, RoutedEventArgs e) => RefreshEntries((Entries.SelectedItem as TranslationMemoryLine)?.Source);
@@ -45,7 +57,7 @@ public partial class TranslationMemoryWindow : Window
     {
         var line = Entries.SelectedItem as TranslationMemoryLine;
         SourceText.Text = line?.Source ?? "";
-        EditedText.Text = line is null ? "" : controller.SavedTranslation(line) ?? line.Translation;
+        EditedText.Text = line is null ? "" : ListType.SelectedIndex == 2 ? line.Translation : controller.SavedTranslation(line) ?? line.Translation;
         UpdateButtons();
     }
 
@@ -77,6 +89,8 @@ public partial class TranslationMemoryWindow : Window
         try
         {
             var report = await controller.ImportTranslationLibraryAsync(scope, en.FileName, tr.FileNames, "User-provided; permission confirmed by user");
+            ListType.SelectedIndex = 2;
+            RefreshEntries();
             Status.Text = $"EN: {report.English} · TR: {report.Turkish} · Ortak hash: {report.Matched} · Belirsiz metin: {report.Ambiguous} · Hazır: {report.Ready} · {report.Milliseconds} ms";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)

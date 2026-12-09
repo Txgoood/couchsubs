@@ -7,10 +7,26 @@ using CouchSubs.Core.Dubbing;
 namespace CouchSubs.Shell;
 
 public sealed record LibraryImportReport(int English, int Turkish, int Matched, int Ambiguous, int Ready, long Milliseconds);
+public sealed record LibraryStats(int Count, long Hits, long Misses, long Ambiguous);
 internal sealed class LocalTranslationLibrary
 {
     private sealed record Entry(string Label, string Text);
-    private sealed record Stored(TranslationMemoryScope Scope, string Source, Dictionary<string,string> Lines);
+    private sealed record Stored(TranslationMemoryScope Scope, string Source, Dictionary<string,string> Lines, HashSet<string>? Ambiguous = null);
+    private long hits, misses, rejected;
+    private bool InScope(TranslationMemoryScope scope) => stored is not null &&
+        ScopeGame(stored.Scope.Game) == ScopeGame(scope.Game) &&
+        string.Equals(stored.Scope.SourceLanguage, scope.SourceLanguage, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(stored.Scope.TargetLanguage, scope.TargetLanguage, StringComparison.OrdinalIgnoreCase);
+    public LibraryStats Stats(TranslationMemoryScope scope) => InScope(scope)
+        ? new(stored!.Lines.Count, Interlocked.Read(ref hits), Interlocked.Read(ref misses), Interlocked.Read(ref rejected))
+        : new(0,0,0,0);
+    public IReadOnlyList<TranslationMemoryLine> Search(TranslationMemoryScope scope, string query, int offset)
+    {
+        if (!InScope(scope)) return [];
+        return stored!.Lines.Where(p => p.Key.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            p.Value.Contains(query, StringComparison.OrdinalIgnoreCase)).Skip(Math.Max(0,offset)).Take(200)
+            .Select(p => new TranslationMemoryLine(scope,p.Key,p.Value)).ToArray();
+    }
     private readonly Stored? stored;
     private LocalTranslationLibrary(Stored? stored) => this.stored = stored;
     public static LocalTranslationLibrary Empty { get; } = new(null);
@@ -31,7 +47,14 @@ internal sealed class LocalTranslationLibrary
         if (stored is null || ScopeGame(stored.Scope.Game) != ScopeGame(scope.Game) ||
             !string.Equals(stored.Scope.SourceLanguage, scope.SourceLanguage, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(stored.Scope.TargetLanguage, scope.TargetLanguage, StringComparison.OrdinalIgnoreCase)) return false;
-        if (!stored.Lines.TryGetValue(Normalize(source), out var value)) return false;
+        var key = Normalize(source);
+        if (!stored.Lines.TryGetValue(key, out var value))
+        {
+            Interlocked.Increment(ref misses);
+            if (stored.Ambiguous?.Contains(key) == true) Interlocked.Increment(ref rejected);
+            return false;
+        }
+        Interlocked.Increment(ref hits);
         translation = value;
         return true;
     }
@@ -87,7 +110,7 @@ internal sealed class LocalTranslationLibrary
         }
         foreach (var key in ambiguous) lines.Remove(key);
         if (lines.Count == 0) throw new InvalidOperationException("No usable translations");
-        var stored = new Stored(scope, source, lines);
+        var stored = new Stored(scope, source, lines, ambiguous);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(destination))!);
         var temp = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try

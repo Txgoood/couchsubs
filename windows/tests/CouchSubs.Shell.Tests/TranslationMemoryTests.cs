@@ -163,6 +163,10 @@ public sealed class TranslationMemoryTests : IDisposable
         Assert.Equal(303201, report.Matched);
         Assert.Equal(303201, report.Ready);
         Assert.Equal(0, report.Ambiguous);
+        Assert.Equal(303201, memory.LibraryStatistics(Gta).Count);
+        Assert.Equal(200, memory.SearchLibrary(Gta, "", 200).Count);
+        Assert.Single(memory.SearchLibrary(Gta, "Sentetik çeviri 302000.", 0));
+        Assert.Empty(memory.SearchLibrary(Gta with { Game = "Other" }, "", 0));
         Assert.True(memory.TryGet(Gta, "Synthetic source 0.", out var correction));
         Assert.Equal("Elle düzeltildi.", correction);
         Assert.True(memory.TryGet(Gta, "Synthetic source 302000.", out var translated));
@@ -170,6 +174,9 @@ public sealed class TranslationMemoryTests : IDisposable
         Assert.False(memory.TryGet(Gta with { Game = "Other" }, "Synthetic source 302000.", out _));
         Assert.False(memory.TryGetManual(Gta, "Synthetic source 302000.", out _));
         Assert.True(new FileTranslationMemory(FilePath).TryGet(Gta, "Synthetic source 302000.", out _));
+        Assert.True(memory.LibraryStatistics(Gta).Hits > 0);
+        Assert.False(memory.TryGet(Gta, "Unknown synthetic.", out _));
+        Assert.True(memory.LibraryStatistics(Gta).Misses > 0);
         var watch = System.Diagnostics.Stopwatch.StartNew();
         for (int i = 0; i < 10000; i++)
             Assert.True(memory.TryGet(Gta, $"Synthetic source {i}.", out _));

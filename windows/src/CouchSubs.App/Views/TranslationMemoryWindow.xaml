@@ -24,12 +24,20 @@
                       AutomationProperties.Name="Çeviri listesi" SelectionChanged="OnListTypeChanged">
                 <ComboBoxItem Content="Son çeviriler" />
                 <ComboBoxItem Content="Hafızadaki çeviriler" />
+                <ComboBoxItem Content="Hazır kütüphane" />
             </ComboBox>
         </DockPanel>
-        <ListBox x:Name="Entries" Grid.Row="2" DisplayMemberPath="Source" SelectionChanged="OnSelectionChanged"
+        <DockPanel Grid.Row="2">
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                <Button DockPanel.Dock="Right" Content="Sonraki 200" Click="OnNextPage"/>
+                <Button DockPanel.Dock="Right" Content="Önceki" Click="OnPreviousPage"/>
+                <TextBox x:Name="LibrarySearch" TextChanged="OnSearch" AutomationProperties.Name="Kütüphane arama"/>
+            </DockPanel>
+            <ListBox x:Name="Entries" DisplayMemberPath="Source" SelectionChanged="OnSelectionChanged"
                  AutomationProperties.Name="Çeviriler" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                  Background="{DynamicResource surfaceBrush}" Foreground="{DynamicResource textPrimaryBrush}"
                  BorderBrush="{DynamicResource borderBrush}" />
+        </DockPanel>
         <StackPanel Grid.Row="3" Margin="0,12,0,0">
             <Label Content="Kaynak metin" Target="{Binding ElementName=SourceText}" Padding="0,0,0,4"
                    Foreground="{DynamicResource textPrimaryBrush}" />

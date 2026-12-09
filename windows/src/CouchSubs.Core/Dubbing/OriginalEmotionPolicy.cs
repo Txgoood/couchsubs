@@ -5,6 +5,7 @@ public sealed record OriginalEmotionResult(string Character, int Utterance, long
 
 public static class OriginalEmotionPolicy
 {
+    public const int MinimumSamples = 16000;
     public static string Label(string? value) => value switch
     {
         "angry" => "Öfke", "fear" => "Korku", "happy" => "Sevinç",
@@ -37,7 +38,7 @@ public static class OriginalEmotionPolicy
 
     public static float[]? Normalize(ReadOnlySpan<float> pcm)
     {
-        if (pcm.Length is < 19200 or > 32000) return null;
+        if (pcm.Length is < MinimumSamples or > 32000) return null;
         double mean = 0, energy = 0;
         foreach (var v in pcm) { if (!float.IsFinite(v)) return null; mean += v; }
         mean /= pcm.Length;

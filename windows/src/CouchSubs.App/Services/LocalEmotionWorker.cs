@@ -63,6 +63,18 @@ internal sealed class LocalEmotionWorker : IDisposable
                 }
                 catch (Exception) { worker.GpuStatus = "initialization_failed"; }
             }
+            // Warm the same live input shape before announcing worker readiness.
+            // Synthetic PCM is never used to approve provider parity or infer user emotion.
+            try
+            {
+                var warm = Enumerable.Range(0, OriginalEmotionPolicy.MinimumSamples)
+                    .Select(i => (float)(Math.Sin(i * .071) + .2 * Math.Sin(i * .13))).ToArray();
+                Run(worker.session, warm, out _);
+                if (worker.gpu is not null)
+                    try { Run(worker.gpu, warm, out _); }
+                    catch (Exception) { worker.DisableGpu("warmup_failed"); }
+            }
+            catch (Exception) { /* Real input retains the existing failure/fallback policy. */ }
             return worker;
         }
         catch (Exception) { session?.Dispose(); return null; }

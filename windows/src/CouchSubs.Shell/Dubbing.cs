@@ -540,7 +540,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
         if (nextTurnBudgetMs is not { } budget || durationMs < 550 || budget >= durationMs)
             return 1;
         // A modest rate change can recover some time without removing spoken words.
-        return Math.Clamp(durationMs / Math.Max(1, budget), 1, 1.10);
+        return Math.Clamp(durationMs / Math.Max(1, budget), 1, 1.15);
     }
 
     // Called with gate held, so the deadline belongs to the exact turn being dequeued.
@@ -637,7 +637,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                     line.EstimatedSourceEndMs is { } sourceEnd && number == Generation)
                 {
                     var now = Environment.TickCount64;
-                    if (!LiveDialogueFit.Fits(result.Duration * 1000 / 1.10, sourceEnd, now) &&
+                    if (!LiveDialogueFit.Fits(result.Duration * 1000 / 1.15, sourceEnd, now) &&
                         Math.Min(sourceEnd, PcDeadline(line, submittedMs)) - now >= LiveDialogueFit.MinimumRetryBudgetMs &&
                         LiveDialogueFit.ShorterTurkish(line.Turkish) is { } shorter)
                     {
