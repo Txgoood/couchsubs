@@ -704,20 +704,18 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
         var now = Environment.TickCount64;
         if (pcDialogue)
         {
-            long? nextBudget = ready.Line.EstimatedSourceEndMs is { } sourceEnd
-                ? sourceEnd - now - LiveDialogueFit.OutputReserveMs : null;
+            long? nextBudget;
             lock (gate)
             {
                 if (number != generation) return;
                 long? followingBudget = null;
                 if (preparedDuringPlayback is { } prepared && prepared.Deadline >= now &&
                     (!prepared.Task.IsCompleted || prepared.Task.IsCompletedSuccessfully && prepared.Task.Result is not null))
-                    followingBudget = prepared.Deadline - now - LiveDialogueFit.OutputReserveMs;
+                    followingBudget = prepared.Deadline;
                 if (followingBudget is null && queue.FirstOrDefault(pending =>
                         IsQueuedLineCurrent(pending.Line, pending.SubmittedMs, pending.CanStart)) is { } queued)
-                    followingBudget = PcDeadline(queued.Line, queued.SubmittedMs) - now - LiveDialogueFit.OutputReserveMs;
-                if (followingBudget is { } following)
-                    nextBudget = nextBudget is { } own ? Math.Min(own, following) : following;
+                    followingBudget = PcDeadline(queued.Line, queued.SubmittedMs);
+                nextBudget = LiveDialogueFit.PlaybackBudget(ready.Line.EstimatedSourceEndMs, followingBudget, now);
             }
             var rate = PcPlaybackRate(speech.Duration * 1000, nextBudget);
             if (rate > 1)

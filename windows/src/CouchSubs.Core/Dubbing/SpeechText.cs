@@ -44,7 +44,24 @@ public static class LiveDialogueFit
     public static long EstimateSourceEnd(string english, long observedMs)
     {
         var words = english.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
-        return observedMs + Math.Clamp(550L + words * 340L, 1300L, 8000L);
+        // OCR does not measure an acoustic boundary. Account for long words and
+        // punctuation pauses while retaining a bounded estimate for fast dialogue.
+        var letters = english.Count(char.IsLetterOrDigit);
+        var pauses = Math.Min(4, english.Count(c => c is ',' or ';' or ':' or '…'));
+        var duration = 600L + Math.Max(words * 380L, letters * 75L) + pauses * 120L;
+        return observedMs + Math.Clamp(duration, 1500L, 8000L);
+    }
+
+    // Use the allowed isolated-turn grace before accelerating speech. A known
+    // successor removes grace and its deadline is an independent upper bound.
+    public static long? PlaybackBudget(long? estimate, long? followingDeadline, long now)
+    {
+        long? own = estimate is { } end
+            ? end - now - OutputReserveMs + (followingDeadline is null ? EstimateGraceMs : 0)
+            : null;
+        if (followingDeadline is not { } following) return own;
+        var budget = following - now - OutputReserveMs;
+        return own is { } value ? Math.Min(value, budget) : budget;
     }
 
     public static bool Fits(double audioMs, long endMs, long nowMs) =>

@@ -310,6 +310,24 @@ public class DubberTests
     }
 
     [Fact]
+    public void SourceDurationAccountsForLongWordsAndPausesWithoutUnboundedGrowth()
+    {
+        Assert.Equal(1500L, LiveDialogueFit.EstimateSourceEnd("Go!", 0));
+        Assert.True(LiveDialogueFit.EstimateSourceEnd("Unbelievable, extraordinary circumstances.", 0) >
+                    LiveDialogueFit.EstimateSourceEnd("We can go.", 0));
+        Assert.Equal(8000L, LiveDialogueFit.EstimateSourceEnd(new string('a', 500), 0));
+    }
+
+    [Fact]
+    public void PlaybackBudgetUsesGraceOnlyWithoutKnownSuccessor()
+    {
+        Assert.Equal(1590L, LiveDialogueFit.PlaybackBudget(2000, null, 1000));
+        Assert.Equal(940L, LiveDialogueFit.PlaybackBudget(2000, 2500, 1000));
+        Assert.Equal(440L, LiveDialogueFit.PlaybackBudget(2000, 1500, 1000));
+        Assert.Null(LiveDialogueFit.PlaybackBudget(null, null, 1000));
+    }
+
+    [Fact]
     public void RetryBudgetRespectsGraceAndMeasuredSynthesisCost()
     {
         Assert.False(LiveDialogueFit.ShouldRetry(1400, 2000, 3000, 1000, false, 200));
