@@ -28,6 +28,18 @@ public static class LiveDialogueFit
     public static bool FitsWithEstimateGrace(double audioMs, long endMs, long nowMs, bool nextTurnKnown) =>
         Fits(audioMs, endMs + (nextTurnKnown ? 0 : EstimateGraceMs), nowMs);
     public const int MinimumRetryBudgetMs = 650;
+    public const double MaximumPlaybackRate = 1.15;
+
+    // A retry is worthwhile only when the existing audio cannot fit even with
+    // the allowed grace, and there is enough time for a second synthesis.
+    public static bool ShouldRetry(double audioMs, long estimatedEnd, long deadline, long now,
+        bool nextTurnKnown, long previousSynthesisMs)
+    {
+        if (FitsWithEstimateGrace(audioMs / MaximumPlaybackRate, estimatedEnd, now, nextTurnKnown))
+            return false;
+        var budget = Math.Min(estimatedEnd, deadline) - now;
+        return budget >= Math.Max(MinimumRetryBudgetMs, previousSynthesisMs + OutputReserveMs + 100);
+    }
 
     public static long EstimateSourceEnd(string english, long observedMs)
     {

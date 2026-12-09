@@ -537,10 +537,10 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
 
     private static double PcPlaybackRate(double durationMs, long? nextTurnBudgetMs)
     {
-        if (nextTurnBudgetMs is not { } budget || durationMs < 550 || budget >= durationMs)
+        if (nextTurnBudgetMs is not { } budget || durationMs < 250 || budget >= durationMs)
             return 1;
         // A modest rate change can recover some time without removing spoken words.
-        return Math.Clamp(durationMs / Math.Max(1, budget), 1, 1.15);
+        return Math.Clamp(durationMs / Math.Max(1, budget), 1, LiveDialogueFit.MaximumPlaybackRate);
     }
 
     // Called with gate held, so the deadline belongs to the exact turn being dequeued.
@@ -637,8 +637,10 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                     line.EstimatedSourceEndMs is { } sourceEnd && number == Generation)
                 {
                     var now = Environment.TickCount64;
-                    if (!LiveDialogueFit.Fits(result.Duration * 1000 / 1.15, sourceEnd, now) &&
-                        Math.Min(sourceEnd, PcDeadline(line, submittedMs)) - now >= LiveDialogueFit.MinimumRetryBudgetMs &&
+                    bool nextTurnKnown;
+                    lock (gate) nextTurnKnown = queue.Count > 0 || preparedDuringPlayback is not null;
+                    if (LiveDialogueFit.ShouldRetry(result.Duration * 1000, sourceEnd,
+                            PcDeadline(line, submittedMs), now, nextTurnKnown, timer.ElapsedMilliseconds) &&
                         LiveDialogueFit.ShorterTurkish(line.Turkish) is { } shorter)
                     {
                         try
@@ -646,7 +648,8 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                             var candidate = (await engine.SynthesizeAsync(SpeechText.Prepare(shorter, emotion), url, token))
                                 .Tightened().WithVoiceRate(voice.PlaybackRate()).SoftEdges();
                             if (delivery is { } retryStyle) candidate = OriginalEmotionDelivery.ApplyEnvelope(candidate, retryStyle);
-                            if (candidate.Samples.Length > 0 && candidate.Duration < result.Duration)
+                            if (candidate.Samples.Length > 0 && candidate.Duration < result.Duration &&
+                                Environment.TickCount64 <= PcDeadline(line, submittedMs))
                             {
                                 result = candidate;
                                 LiveDiagnostics.Record("dubbing.pc_shortened", line: line.DiagnosticId ?? LiveDiagnostics.LineKey(line.Turkish));
@@ -744,6 +747,10 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                 // The original translation remains available as subtitles. Do not start
                 // audio that would already be out of sync, and never cut a playing turn.
                 Interlocked.Increment(ref lateLines);
+                LiveDiagnostics.Record("dubbing.pc_fit_deficit",
+                    milliseconds + LiveDialogueFit.OutputReserveMs + now - sourceEnd,
+                    source: preparedDuringPlayback is not null || queue.Count > 0 ? "following_turn" : "isolated_turn",
+                    line: ready.Line.DiagnosticId ?? LiveDiagnostics.LineKey(ready.Line.Turkish));
                 RecordPcDrop(ready.Line, now - ready.SubmittedMs, "does_not_fit_estimate");
                 return;
             }

@@ -310,6 +310,15 @@ public class DubberTests
     }
 
     [Fact]
+    public void RetryBudgetRespectsGraceAndMeasuredSynthesisCost()
+    {
+        Assert.False(LiveDialogueFit.ShouldRetry(1400, 2000, 3000, 1000, false, 200));
+        Assert.True(LiveDialogueFit.ShouldRetry(2400, 2000, 3000, 1000, true, 200));
+        Assert.False(LiveDialogueFit.ShouldRetry(2400, 2000, 3000, 1000, true, 900));
+        Assert.False(LiveDialogueFit.ShouldRetry(2400, 2000, 1500, 1000, true, 200));
+    }
+
+    [Fact]
     public async Task PcRetriesOnceWithEquivalentShorterSpeechAndKeepsTheOriginalTranslation()
     {
         var synth = new FakeSynth { SampleCountForText = text => text.Contains("şu anda") ? 72000 : 6000 };
