@@ -52,6 +52,38 @@ public sealed class VisualMenuMemoryTests : IDisposable
         memory.Observe(frame, Scope, "display", Exclude, items);
         Assert.Null(memory.Recall(frame, Scope, "display", Exclude));
     }
+    [Fact]
+    public void MapHeaderSurvivesMapMovementButNotChangedHeaderOrScope()
+    {
+        var memory = new VisualMenuMemory(path);
+        var frame = Menu();
+        frame.Pixels[0] = frame.Pixels[1] = frame.Pixels[2] = 240;
+        memory.ObserveMapHeader(frame, Scope, "display", Exclude, Items());
+        Assert.Null(memory.RecallMapHeader(frame, Scope, "display", Exclude));
+        frame.Pixels[40 * frame.Stride + 4] = 150;
+        memory.ObserveMapHeader(frame, Scope, "display", Exclude, Items());
+        var reopened = new VisualMenuMemory(path);
+        frame.Pixels[45 * frame.Stride + 4] = 200;
+        Assert.Equal(3, reopened.RecallMapHeader(frame, Scope, "display", Exclude)!.Count);
+        Assert.Null(reopened.RecallMapHeader(frame, Scope with { Game = "Other" }, "display", Exclude));
+        Assert.Null(reopened.RecallMapHeader(frame, Scope, "display", new CropRegion(0,.3,0,1)));
+        frame.Pixels[4] = 1;
+        Assert.Null(reopened.RecallMapHeader(frame, Scope, "display", Exclude));
+        reopened.Invalidate();
+        Assert.Null(new VisualMenuMemory(path).RecallMapHeader(frame, Scope, "display", Exclude));
+    }
+    [Fact]
+    public void UnrecognizedHeaderTextPreventsRegionalLearning()
+    {
+        var memory = new VisualMenuMemory(path);
+        var frame = Menu();
+        frame.Pixels[0] = frame.Pixels[1] = frame.Pixels[2] = 240;
+        var items = Items();
+        items[2] = items[2] with { Source = "Dynamic 100" };
+        memory.ObserveMapHeader(frame, Scope, "display", Exclude, items);
+        memory.ObserveMapHeader(frame, Scope, "display", Exclude, items);
+        Assert.Null(memory.RecallMapHeader(frame, Scope, "display", Exclude));
+    }
     public void Dispose()
     {
         var folder = Path.GetDirectoryName(path)!;

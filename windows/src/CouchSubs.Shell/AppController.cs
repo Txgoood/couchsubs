@@ -1807,6 +1807,12 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
                     post(() => ShowResults(cached, complete: true));
                     return;
                 }
+                var cachedHeader = menuMemory?.RecallMapHeader(frame, scope, display, subtitleRegion);
+                if (cachedHeader is not null && IsCurrentScan() && IsCurrentScreen(frame))
+                {
+                    LiveDiagnostics.Record("screen.map_header_memory.hit", Stopwatch.GetElapsedTime(cacheStart).TotalMilliseconds);
+                    post(() => ShowResults(cachedHeader, complete: false));
+                }
                 var nextProgress = 0L;
                 var results = await ScreenTranslation.TranslateOverlayAsync(
                     frame, reader, translator, subtitleRegion, progress: items =>
@@ -1826,7 +1832,11 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
                 {
                     if (!quickRead && !cancellation.IsCancellationRequested && IsCurrentScan() &&
                         IsCurrentScreen(frame) && CurrentSubtitle() is null)
-                        menuMemory?.Observe(frame, scope, display, subtitleRegion, KeepCurrentItems(frame, results));
+                    {
+                        var confirmed = KeepCurrentItems(frame, results);
+                        menuMemory?.Observe(frame, scope, display, subtitleRegion, confirmed);
+                        menuMemory?.ObserveMapHeader(frame, scope, display, subtitleRegion, confirmed);
+                    }
                     ShowResults(results, complete: true);
                 });
             }
