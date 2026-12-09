@@ -145,6 +145,7 @@ internal static class IsolatedSpeakerWorker
                     droppedReason ??= packet.Scope != lastScope ? "scope_changed" : "packet_gap";
                     quietSamples = 0;
                     count = 0;
+                    emotion?.Reset();
                     references.ResetContinuity();
                 }
                 lastScope = packet.Scope;
@@ -248,6 +249,7 @@ internal static class IsolatedSpeakerWorker
                 // cannot block the next retry opportunity in this packet.
                 var emotionResult = emotion?.Take(packet.Scope, packet.Label, packet.Utterance);
                 string? emotionOffer = null;
+                int emotionSamples = count;
                 for (var frame = 0; packet.Speech && frame < frames; frame += stride)
                 {
                     var sum = 0f;
@@ -266,6 +268,7 @@ internal static class IsolatedSpeakerWorker
                         windowUtterance = packet.Utterance;
                     }
                     samples[count++] = sum / taps;
+                    emotionSamples = Math.Max(emotionSamples, count);
                     // Affect classification is not identity enrollment. A confirmed, single
                     // named OCR cue with contiguous voiced PCM suffices; never persist identity here.
                     if (OriginalEmotionPolicy.ShouldOffer(count) && external &&
@@ -280,7 +283,10 @@ internal static class IsolatedSpeakerWorker
                 }
                 if (emotionResult is null && emotion?.CompletedThisPacket != true)
                     emotionResult = emotion?.Take(packet.Scope, packet.Label, packet.Utterance);
-                Reply(new { protocol = 1, ready = true, modelLoaded = true, emotionResult, emotionOffer, emotionOutcome = emotion?.LastOutcome, emotionBackend = emotion?.Backend,
+                var emotionAdmission = OriginalEmotionPolicy.Admission(external, emotion is not null,
+                    GtaReferenceSpeakerBank.AppliesTo(activeGame), packet.Label, packet.Utterance, packet.Speech, emotionSamples);
+                Reply(new { protocol = 1, ready = true, modelLoaded = true, emotionAdmission, emotionSamples,
+                    emotionResult, emotionOffer, emotionOutcome = emotion?.LastOutcome, emotionBackend = emotion?.Backend,
                     emotionCpuMs = emotion?.CompletedThisPacket == true ? emotion.CpuMs : null, emotionGpuMs = emotion?.CompletedThisPacket == true ? emotion.GpuMs : null,
                     emotionGpuStatus = emotion?.CompletedThisPacket == true ? emotion.GpuStatus : null, speaker = identity?.Name, confidence = identity?.Confidence,
                     reference = identity?.FromReferenceBank == true, backend = extractor.Backend, inferenceMs,

@@ -378,6 +378,9 @@ internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
                     }
                     using var document = JsonDocument.Parse(response);
                     var reply = document.RootElement;
+                    if (reply.TryGetProperty("emotionAdmission", out var admission) && admission.ValueKind == JsonValueKind.String &&
+                        reply.TryGetProperty("emotionSamples", out var samples) && samples.TryGetInt32(out var sampleCount))
+                        CouchSubs.Core.LiveDiagnostics.Record("emotion.admission", sampleCount / 16d, admission.GetString());
                     // Report every attempt and completion, including rejected or stale inference.
                     if (reply.TryGetProperty("emotionOffer", out var offer) && offer.ValueKind == JsonValueKind.String)
                         CouchSubs.Core.LiveDiagnostics.Record("emotion.offer", source: offer.GetString());

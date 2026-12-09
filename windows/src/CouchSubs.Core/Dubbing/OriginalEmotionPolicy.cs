@@ -6,6 +6,17 @@ public sealed record OriginalEmotionResult(string Character, int Utterance, long
 public static class OriginalEmotionPolicy
 {
     public const int MinimumSamples = 16000;
+    public static string Admission(bool external, bool modelReady, bool gameSupported, string? label,
+        int utterance, bool voiced, int samples)
+    {
+        if (!external) return "external_disabled";
+        if (!modelReady) return "model_unavailable";
+        if (!gameSupported) return "unsupported_game";
+        if (label is null || utterance <= 0 || GtaCharacterCatalog.MatchSpeaker(label) != label)
+            return "no_confirmed_cue";
+        if (!voiced) return "waiting_voice";
+        return samples < MinimumSamples ? "collecting_pcm" : "eligible";
+    }
     public const int RetryAdditionalSamples = 6400;
     public const int MaximumAttempts = 2;
     // Check every 100 ms of voiced audio, including the final full window.

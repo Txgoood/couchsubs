@@ -53,6 +53,20 @@ public sealed class OriginalEmotionPolicyTests
     {
         Assert.Equal(expected, OriginalEmotionPolicy.ShouldOffer(samples));
     }
+    [Theory]
+    [InlineData(false,true,true,"JASON",1,true,16000,"external_disabled")]
+    [InlineData(true,false,true,"JASON",1,true,16000,"model_unavailable")]
+    [InlineData(true,true,false,"JASON",1,true,16000,"unsupported_game")]
+    [InlineData(true,true,true,null,1,true,16000,"no_confirmed_cue")]
+    [InlineData(true,true,true,"JASON",0,true,16000,"no_confirmed_cue")]
+    [InlineData(true,true,true,"JASON",1,false,8000,"waiting_voice")]
+    [InlineData(true,true,true,"JASON",1,true,8000,"collecting_pcm")]
+    [InlineData(true,true,true,"JASON",1,true,16000,"eligible")]
+    public void AdmissionExplainsMissingEmotionSamples(bool external, bool model, bool game,
+        string? label, int turn, bool voiced, int samples, string expected)
+    {
+        Assert.Equal(expected, OriginalEmotionPolicy.Admission(external, model, game, label, turn, voiced, samples));
+    }
     [Fact]
     public void RejectsSilenceAndShortPcm()
     {
