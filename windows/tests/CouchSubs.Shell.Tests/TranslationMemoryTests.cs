@@ -204,6 +204,32 @@ public sealed class TranslationMemoryTests : IDisposable
         Assert.True(memory.TryGet(Gta, "Safe.", out _));
     }
 
+    [Fact]
+    public async Task LibraryFormattingAliasesPreserveWordsAndRejectConflictsAcrossRestart()
+    {
+        Directory.CreateDirectory(folder);
+        var json = Path.Combine(folder, "format-en.json");
+        var tsv = Path.Combine(folder, "format-tr.tsv");
+        await File.WriteAllTextAsync(json, """
+        [{"label":"00000001","text":"Open the map."},{"label":"00000002","text":"Turn left."},{"label":"00000003","text":"Turn  left."},{"label":"00000004","text":"Wait here."},{"label":"00000005","text":"Wait here."},{"label":"00000006","text":"Wait  here."},{"label":"00000007","text":"Pay 10."}]
+        """);
+        await File.WriteAllTextAsync(tsv, "00000001\tHaritayı aç.\n00000002\tSola dön.\n00000003\tBaşka yön.\n00000004\tBekle.\n00000005\tDur.\n00000006\tBurada bekle.\n00000007\t10 öde.");
+        var memory = new FileTranslationMemory(FilePath);
+        await memory.ImportLibraryAsync(Gta, json, [tsv], "synthetic formatting test");
+        var reopened = new FileTranslationMemory(FilePath);
+        Assert.True(reopened.TryGet(Gta, "Open  the\nmap.", out var translated));
+        Assert.Equal("Haritayı aç.", translated);
+        Assert.Equal(1L, reopened.LibraryStatistics(Gta).FormattingHits);
+        Assert.False(reopened.TryGet(Gta, "Turn   left.", out _));
+        Assert.False(reopened.TryGet(Gta, "Wait   here.", out _));
+        Assert.False(reopened.TryGet(Gta, "Do not open the map.", out _));
+        Assert.False(reopened.TryGet(Gta, "Pay 100.", out _));
+        Assert.False(reopened.TryGet(Gta with { TargetLanguage = "es" }, "Open  the map.", out _));
+        await reopened.SaveAsync(new(Gta, "Open  the\nmap.", "Elle düzeltildi."));
+        Assert.True(reopened.TryGet(Gta, "Open  the\nmap.", out var manual));
+        Assert.Equal("Elle düzeltildi.", manual);
+    }
+
     private static AppController MakePaired(FakeServices services)
     {
         var store = new MemoryStore();

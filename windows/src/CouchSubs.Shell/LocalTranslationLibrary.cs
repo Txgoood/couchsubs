@@ -7,7 +7,10 @@ using CouchSubs.Core.Dubbing;
 namespace CouchSubs.Shell;
 
 public sealed record LibraryImportReport(int English, int Turkish, int Matched, int Ambiguous, int Ready, long Milliseconds);
-public sealed record LibraryStats(int Count, long Hits, long Misses, long Ambiguous);
+public sealed record LibraryStats(int Count, long Hits, long Misses, long Ambiguous)
+{
+    public long FormattingHits { get; init; }
+}
 internal sealed class LocalTranslationLibrary
 {
     private sealed record Entry(string Label, string Text);
@@ -18,7 +21,7 @@ internal sealed class LocalTranslationLibrary
         string.Equals(stored.Scope.SourceLanguage, scope.SourceLanguage, StringComparison.OrdinalIgnoreCase) &&
         string.Equals(stored.Scope.TargetLanguage, scope.TargetLanguage, StringComparison.OrdinalIgnoreCase);
     public LibraryStats Stats(TranslationMemoryScope scope) => InScope(scope)
-        ? new(stored!.Lines.Count, Interlocked.Read(ref hits), Interlocked.Read(ref misses), Interlocked.Read(ref rejected))
+        ? new LibraryStats(stored!.Lines.Count, Interlocked.Read(ref hits), Interlocked.Read(ref misses), Interlocked.Read(ref rejected)) { FormattingHits = Interlocked.Read(ref formattingHits) }
         : new(0,0,0,0);
     public IReadOnlyList<TranslationMemoryLine> Search(TranslationMemoryScope scope, string query, int offset)
     {
@@ -28,7 +31,27 @@ internal sealed class LocalTranslationLibrary
             .Select(p => new TranslationMemoryLine(scope,p.Key,p.Value)).ToArray();
     }
     private readonly Stored? stored;
-    private LocalTranslationLibrary(Stored? stored) => this.stored = stored;
+    private readonly Dictionary<string, string> formattingAliases = new(StringComparer.Ordinal);
+    private readonly HashSet<string> blockedAliases = new(StringComparer.Ordinal);
+    private long formattingHits;
+    private static string FormattingKey(string text) => Regex.Replace(Normalize(text), @"\s+", " ");
+    private LocalTranslationLibrary(Stored? stored)
+    {
+        this.stored = stored;
+        if (stored is null) return;
+        foreach (var key in stored.Ambiguous ?? []) blockedAliases.Add(FormattingKey(key));
+        foreach (var (source, target) in stored.Lines)
+        {
+            var key = FormattingKey(source);
+            if (blockedAliases.Contains(key)) continue;
+            if (formattingAliases.TryGetValue(key, out var old) && old != target)
+            {
+                blockedAliases.Add(key);
+                formattingAliases.Remove(key);
+            }
+            else formattingAliases.TryAdd(key, target);
+        }
+    }
     public static LocalTranslationLibrary Empty { get; } = new(null);
     private static string ScopeGame(string game) => GameCastLibrary.Normalize(game).ToUpperInvariant();
     private static string Normalize(string text) => text.ReplaceLineEndings("\n").Trim().Replace('’', '\'').Replace('‘', '\'').Replace('“', '"').Replace('”', '"').Replace("…", "...").ToUpperInvariant();
@@ -50,9 +73,19 @@ internal sealed class LocalTranslationLibrary
         var key = Normalize(source);
         if (!stored.Lines.TryGetValue(key, out var value))
         {
-            Interlocked.Increment(ref misses);
-            if (stored.Ambiguous?.Contains(key) == true) Interlocked.Increment(ref rejected);
-            return false;
+            var alias = FormattingKey(key);
+            if (stored.Ambiguous?.Contains(key) == true || blockedAliases.Contains(alias))
+            {
+                Interlocked.Increment(ref misses);
+                Interlocked.Increment(ref rejected);
+                return false;
+            }
+            if (!formattingAliases.TryGetValue(alias, out value))
+            {
+                Interlocked.Increment(ref misses);
+                return false;
+            }
+            Interlocked.Increment(ref formattingHits);
         }
         Interlocked.Increment(ref hits);
         translation = value;
