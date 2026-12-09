@@ -33,6 +33,19 @@ public sealed class TranslationMemoryTests : IDisposable
     }
 
     [Fact]
+    public async Task MetadataLookupDoesNotInflateSourceCounters()
+    {
+        var memory = new FileTranslationMemory(FilePath);
+        await memory.SaveAsync(new(Gta, "Back", "Geri"));
+        Assert.True(memory.TryGet(Gta, "Back", out _));
+        Assert.True(memory.Peek(Gta, "Back", out var translation));
+        Assert.Equal("Geri", translation);
+        Assert.Equal(1L, memory.LibraryStatistics(Gta).ManualHits);
+        Assert.False(memory.Peek(Gta, "Unknown", out _));
+        Assert.Equal(0L, memory.LibraryStatistics(Gta).FallbackRequests);
+    }
+
+    [Fact]
     public async Task SavedCorrectionsSurviveOpeningTheFileAgainAndStayScoped()
     {
         var memory = new FileTranslationMemory(FilePath);
@@ -239,6 +252,9 @@ public sealed class TranslationMemoryTests : IDisposable
         var reopened = new FileTranslationMemory(FilePath);
         Assert.True(reopened.TryGet(Gta, "Open  the\nmap.", out var translated));
         Assert.Equal("Haritayı aç.", translated);
+        Assert.Equal(1L, reopened.LibraryStatistics(Gta).FormattingHits);
+        Assert.True(reopened.Peek(Gta, "Open  the\nmap.".Replace("\n", " "), out _));
+        Assert.Equal(1L, reopened.LibraryStatistics(Gta).Hits);
         Assert.Equal(1L, reopened.LibraryStatistics(Gta).FormattingHits);
         Assert.False(reopened.TryGet(Gta, "Turn   left.", out _));
         Assert.False(reopened.TryGet(Gta, "Wait   here.", out _));

@@ -68,7 +68,7 @@ internal sealed class LocalTranslationLibrary
     }
     private static string Unescape(string s) => Regex.Replace(s, @"\\(t|n|\\)", m => m.Groups[1].Value switch { "t" => "\t", "n" => "\n", _ => "\\" });
     private static bool Safe(string s) => !string.IsNullOrWhiteSpace(s) && s.Length <= 4096 && !s.Contains('\0') && !s.Contains('~') && s.Any(char.IsLetter);
-    public bool TryGet(TranslationMemoryScope scope, string source, out string translation)
+    public bool TryGet(TranslationMemoryScope scope, string source, out string translation, bool countLookup = true)
     {
         translation = "";
         if (stored is null || ScopeGame(stored.Scope.Game) != ScopeGame(scope.Game) ||
@@ -80,18 +80,18 @@ internal sealed class LocalTranslationLibrary
             var alias = FormattingKey(key);
             if (stored.Ambiguous?.Contains(key) == true || blockedAliases.Contains(alias))
             {
-                Interlocked.Increment(ref misses);
-                Interlocked.Increment(ref rejected);
+                if (countLookup) Interlocked.Increment(ref misses);
+                if (countLookup) Interlocked.Increment(ref rejected);
                 return false;
             }
             if (!formattingAliases.TryGetValue(alias, out value))
             {
-                Interlocked.Increment(ref misses);
+                if (countLookup) Interlocked.Increment(ref misses);
                 return false;
             }
-            Interlocked.Increment(ref formattingHits);
+            if (countLookup) Interlocked.Increment(ref formattingHits);
         }
-        Interlocked.Increment(ref hits);
+        if (countLookup) Interlocked.Increment(ref hits);
         translation = value;
         return true;
     }

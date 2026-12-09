@@ -86,21 +86,24 @@ public sealed partial class FileTranslationMemory : ITranslationMemory
     public bool TryGetManual(TranslationMemoryScope scope, string source, out string translation) =>
         TryGet(scope, source, out translation, manualOnly: true);
 
-    private bool TryGet(TranslationMemoryScope scope, string source, out string translation, bool manualOnly)
+    private bool TryGet(TranslationMemoryScope scope, string source, out string translation, bool manualOnly, bool countLookup = true)
     {
         var current = Volatile.Read(ref snapshot);
         var key = Key.For(scope, source);
         var found = current.Lines.TryGetValue(key, out var line) || current.Equivalent.TryGetValue(key.Equivalent(), out line);
         if (found && line is not null)
         {
-            if (line.Excluded) { if (!manualOnly) Interlocked.Increment(ref Counts(scope).Excluded); translation = ""; return false; }
-            if (line.AutomaticallySavedAt is null) { Interlocked.Increment(ref Counts(scope).Manual); translation = line.Translation; return true; }
+            if (line.Excluded) { if (!manualOnly && countLookup) Interlocked.Increment(ref Counts(scope).Excluded); translation = ""; return false; }
+            if (line.AutomaticallySavedAt is null) { if (countLookup) Interlocked.Increment(ref Counts(scope).Manual); translation = line.Translation; return true; }
         }
-        if (!manualOnly && Volatile.Read(ref library).TryGet(scope, source, out translation)) return true;
-        if (!manualOnly && found && line is not null) { Interlocked.Increment(ref Counts(scope).Automatic); translation = line.Translation; return true; }
+        if (!manualOnly && Volatile.Read(ref library).TryGet(scope, source, out translation, countLookup)) return true;
+        if (!manualOnly && found && line is not null) { if (countLookup) Interlocked.Increment(ref Counts(scope).Automatic); translation = line.Translation; return true; }
         translation = "";
         return false;
     }
+
+    internal bool Peek(TranslationMemoryScope scope, string source, out string translation) =>
+        TryGet(scope, source, out translation, manualOnly: false, countLookup: false);
 
     public IReadOnlyList<TranslationMemoryLine> Saved(TranslationMemoryScope scope)
     {
@@ -305,6 +308,6 @@ internal sealed class MemoryTranslator(ITextTranslator inner, ITranslationMemory
     }
 
     public IReadOnlyList<SpokenLine> SpokenLines(string source, string translation) =>
-        TryGetSavedTranslation(source, out var saved) && saved == translation
+        (memory is FileTranslationMemory file ? file.Peek(scope, source, out var saved) : memory.TryGet(scope, source, out saved)) && saved == translation
             ? SubtitleDialogue.Parse(source, translation) : inner.SpokenLines(source, translation);
 }
