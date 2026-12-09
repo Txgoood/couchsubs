@@ -33,6 +33,16 @@ public sealed class OriginalEmotionPolicyTests
         Assert.False(OriginalEmotionPolicy.Current(result, 2, "JASON", 1, 1700));
     }
     [Fact]
+    public void RetryRequiresUncertainFirstResultAndMoreFreshSamples()
+    {
+        Assert.True(OriginalEmotionPolicy.CanRetry(1, 16000, 25600, true, 100, 700));
+        Assert.False(OriginalEmotionPolicy.CanRetry(1, 16000, 19200, true, 100, 700));
+        Assert.False(OriginalEmotionPolicy.CanRetry(2, 16000, 28800, true, 100, 700));
+        Assert.False(OriginalEmotionPolicy.CanRetry(1, 16000, 25600, false, 100, 700));
+        Assert.False(OriginalEmotionPolicy.CanRetry(1, 16000, 25600, true, 100, 1100));
+        Assert.False(OriginalEmotionPolicy.CanRetry(1, 16000, 33000, true, 100, 700));
+    }
+    [Fact]
     public void RejectsSilenceAndShortPcm()
     {
         Assert.Null(OriginalEmotionPolicy.Normalize(new float[32000]));

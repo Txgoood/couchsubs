@@ -6,6 +6,13 @@ public sealed record OriginalEmotionResult(string Character, int Utterance, long
 public static class OriginalEmotionPolicy
 {
     public const int MinimumSamples = 16000;
+    public const int RetryAdditionalSamples = 6400;
+    public const int MaximumAttempts = 2;
+    public static bool CanRetry(int attempts, int previousSamples, int samples, bool lowConfidence,
+        long firstOfferAt, long now) =>
+        attempts == 1 && lowConfidence && previousSamples >= MinimumSamples &&
+        samples <= 32000 && samples - previousSamples >= RetryAdditionalSamples &&
+        now >= firstOfferAt && now - firstOfferAt <= 900;
     public static string Label(string? value) => value switch
     {
         "angry" => "Öfke", "fear" => "Korku", "happy" => "Sevinç",

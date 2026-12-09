@@ -265,7 +265,7 @@ internal static class IsolatedSpeakerWorker
                     samples[count++] = sum / taps;
                     // Affect classification is not identity enrollment. A confirmed, single
                     // named OCR cue with contiguous voiced PCM suffices; never persist identity here.
-                    if ((count == OriginalEmotionPolicy.MinimumSamples || count == PxPlayEnrollmentWindow.MinimumSamples || count == 25600) && external &&
+                    if ((count == OriginalEmotionPolicy.MinimumSamples || count == PxPlayEnrollmentWindow.MinimumSamples || count == 25600 || count == 28800) && external &&
                         GtaReferenceSpeakerBank.AppliesTo(activeGame) && windowLabel is { } cue &&
                         cue == packet.Label && windowUtterance == packet.Utterance &&
                         GtaCharacterCatalog.MatchSpeaker(cue) == cue)

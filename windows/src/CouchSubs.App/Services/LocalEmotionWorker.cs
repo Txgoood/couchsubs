@@ -27,6 +27,10 @@ internal sealed class LocalEmotionWorker : IDisposable
     private long offeredEpoch;
     private (string Name, int Turn, long Scope)? offered;
     private bool failed;
+    private int attempts;
+    private int previousSamples;
+    private long firstOfferAt;
+    private bool lowConfidence;
     public bool CompletedThisPacket { get; private set; }
     public string? LastOutcome { get; private set; }
 
@@ -84,11 +88,18 @@ internal sealed class LocalEmotionWorker : IDisposable
     {
         if (failed) return "inference_disabled";
         if (running is not null) return "busy";
-        if (offered == (name, turn, scope)) return "duplicate_turn";
+        var same = offered == (name, turn, scope);
+        var now = Environment.TickCount64;
+        if (same && !OriginalEmotionPolicy.CanRetry(attempts, previousSamples, pcm.Length,
+                lowConfidence, firstOfferAt, now)) return "duplicate_turn";
         var input = OriginalEmotionPolicy.Normalize(pcm);
         if (input is null) return "invalid_pcm";
+        if (!same) { attempts = 0; firstOfferAt = now; }
+        attempts++;
+        previousSamples = pcm.Length;
+        lowConfidence = false;
         offered = (name, turn, scope);
-        offeredAt = Environment.TickCount64;
+        offeredAt = now;
         offeredEpoch = epoch;
         var capturedAt = offeredAt;
         running = Task.Run(() =>
@@ -96,7 +107,7 @@ internal sealed class LocalEmotionWorker : IDisposable
             var logits = Infer(input, name, turn, scope, capturedAt);
             return OriginalEmotionPolicy.Select(name, turn, scope, labels, logits, capturedAt);
         });
-        return "submitted";
+        return same ? "retry_submitted" : "submitted";
     }
 
     private static float[] Run(InferenceSession target, float[] input, out double ms)
@@ -157,14 +168,18 @@ internal sealed class LocalEmotionWorker : IDisposable
         CompletedThisPacket = true;
         if (!task.IsCompletedSuccessfully) { _ = task.Exception; failed = true; LastOutcome = "inference_failed"; return null; }
         var result = task.Result;
-        if (result is null) { LastOutcome = "low_confidence"; return null; }
+        var now = Environment.TickCount64;
+        if (offeredEpoch != epoch || offered != (character, turn, scope) ||
+            now < offeredAt || now - offeredAt > 1500)
+        { LastOutcome = "stale_turn"; return null; }
+        if (result is null) { lowConfidence = true; LastOutcome = "low_confidence"; return null; }
         if (offeredEpoch != epoch || !OriginalEmotionPolicy.Current(result, scope, character, turn, Environment.TickCount64))
         { LastOutcome = "stale_turn"; return null; }
         LastOutcome = "accepted";
         return result;
     }
 
-    public void Reset() { epoch++; offered = null; }
+    public void Reset() { epoch++; offered = null; attempts = 0; lowConfidence = false; }
     public void Dispose()
     {
         if (running is { } task) _ = task.ContinueWith(t => { _ = t.Exception; gpu?.Dispose(); session.Dispose(); }, TaskScheduler.Default);
