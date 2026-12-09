@@ -83,12 +83,12 @@ internal sealed class VisualMenuMemory
     }
     public void Observe(Frame frame, TranslationMemoryScope scope, string display, CropRegion exclude, IReadOnlyList<ScreenTranslation.Item> items)
     {
-        if (!Eligible(items) || !OutsideDialogue(items, exclude)) return;
+        if (!Eligible(items) || !OutsideDialogue(items, exclude)) { lock (gate) pending = null; return; }
         var key = Key(frame, scope, display, exclude);
-        if (key is null) return;
+        if (key is null) { lock (gate) pending = null; return; }
         lock (gate)
         {
-            if (entries.Any(e => e.Key == key)) return;
+            if (entries.Any(e => e.Key == key)) { pending = null; return; }
             if (pending is not { } previous || previous.Key != key || !previous.Items.SequenceEqual(items))
             {
                 pending = new Entry(key, items.ToArray());
@@ -149,15 +149,15 @@ internal sealed class VisualMenuMemory
     public void ObserveMapHeader(Frame frame, TranslationMemoryScope scope, string display,
         CropRegion exclude, IReadOnlyList<ScreenTranslation.Item> items)
     {
-        if (exclude.Top < .20 && exclude.Bottom > 0) return;
+        if (exclude.Top < .20 && exclude.Bottom > 0) { lock (gate) pendingRegion = null; return; }
         var headers = items.Where(i => i.Box.Top < .20).ToArray();
-        if (!EligibleHeaders(headers) || !OutsideDialogue(headers, exclude)) return;
+        if (!EligibleHeaders(headers) || !OutsideDialogue(headers, exclude)) { lock (gate) pendingRegion = null; return; }
         var signature = HeaderSignature(frame);
-        if (signature is null) return;
+        if (signature is null) { lock (gate) pendingRegion = null; return; }
         var key = RegionScope(frame, scope, display, exclude);
         lock (gate)
         {
-            if (regions.Any(e => e.Scope == key && e.Signature == signature)) return;
+            if (regions.Any(e => e.Scope == key && e.Signature == signature)) { pendingRegion = null; return; }
             if (pendingRegion is not { } prior || prior.Scope != key || prior.Signature != signature ||
                 !prior.Items.SequenceEqual(headers))
             {

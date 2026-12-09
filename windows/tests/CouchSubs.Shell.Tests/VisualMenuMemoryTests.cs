@@ -84,6 +84,31 @@ public sealed class VisualMenuMemoryTests : IDisposable
         memory.ObserveMapHeader(frame, Scope, "display", Exclude, items);
         Assert.Null(memory.RecallMapHeader(frame, Scope, "display", Exclude));
     }
+    [Fact]
+    public void InvalidObservationBreaksFullMenuConfirmation()
+    {
+        var memory = new VisualMenuMemory(path);
+        var frame = Menu();
+        memory.Observe(frame, Scope, "display", Exclude, Items());
+        memory.Observe(frame, Scope, "display", Exclude, []);
+        memory.Observe(frame, Scope, "display", Exclude, Items());
+        Assert.Null(memory.Recall(frame, Scope, "display", Exclude));
+        memory.Observe(frame, Scope, "display", Exclude, Items());
+        Assert.NotNull(memory.Recall(frame, Scope, "display", Exclude));
+    }
+    [Fact]
+    public void InvalidObservationBreaksRegionalConfirmation()
+    {
+        var memory = new VisualMenuMemory(path);
+        var frame = Menu();
+        frame.Pixels[0] = frame.Pixels[1] = frame.Pixels[2] = 240;
+        memory.ObserveMapHeader(frame, Scope, "display", Exclude, Items());
+        memory.ObserveMapHeader(frame, Scope, "display", Exclude, []);
+        memory.ObserveMapHeader(frame, Scope, "display", Exclude, Items());
+        Assert.Null(memory.RecallMapHeader(frame, Scope, "display", Exclude));
+        memory.ObserveMapHeader(frame, Scope, "display", Exclude, Items());
+        Assert.NotNull(memory.RecallMapHeader(frame, Scope, "display", Exclude));
+    }
     public void Dispose()
     {
         var folder = Path.GetDirectoryName(path)!;
