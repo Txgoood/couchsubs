@@ -35,6 +35,7 @@ public sealed partial class FileTranslationMemory : ITranslationMemory
     private const int PendingLimit = 512;
     private readonly string path;
     private readonly string? legacyPath;
+    internal VisualMenuMemory MenuMemory { get; }
     private readonly SemaphoreSlim writes = new(1);
     private readonly object pendingGate = new();
     private readonly Dictionary<Key, TranslationMemoryLine> pending = [];
@@ -50,6 +51,7 @@ public sealed partial class FileTranslationMemory : ITranslationMemory
         {
             var imported = await Task.Run(() => LocalTranslationLibrary.Import(scope, json, tsv, source, path + ".library.json")).ConfigureAwait(false);
             Volatile.Write(ref library, imported.Library);
+            MenuMemory.Invalidate();
             return imported.Report;
         }
         finally { writes.Release(); }
@@ -59,6 +61,7 @@ public sealed partial class FileTranslationMemory : ITranslationMemory
     {
         this.path = Path.GetFullPath(path);
         this.legacyPath = legacyPath;
+        MenuMemory = new VisualMenuMemory(this.path + ".menus.json");
         library = LocalTranslationLibrary.Load(this.path + ".library.json");
         try { snapshot = new Snapshot(Read()); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
@@ -101,6 +104,7 @@ public sealed partial class FileTranslationMemory : ITranslationMemory
         ArgumentException.ThrowIfNullOrWhiteSpace(line.Source);
         ArgumentException.ThrowIfNullOrWhiteSpace(line.Translation);
         var key = Key.For(line.Scope, line.Source);
+        MenuMemory.Invalidate();
         return UpdateAsync(stored =>
         {
             if (stored.Equivalent.TryGetValue(key.Equivalent(), out var prior) &&
@@ -113,6 +117,7 @@ public sealed partial class FileTranslationMemory : ITranslationMemory
 
     public Task RemoveAsync(TranslationMemoryScope scope, string source) => UpdateAsync(stored =>
     {
+        MenuMemory.Invalidate();
         // Keep the exclusion so the next OCR pass does not save the deleted entry again.
         stored.Lines[Key.For(scope, source)] = new(scope, source, "") { Excluded = true };
         return true;

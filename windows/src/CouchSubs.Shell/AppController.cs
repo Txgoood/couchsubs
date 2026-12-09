@@ -1797,6 +1797,16 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
         {
             try
             {
+                var menuMemory = pc && englishToTurkish && regions is null && CurrentSubtitle() is null &&
+                    !string.IsNullOrWhiteSpace(scope.Game) ? (services.TranslationMemory as FileTranslationMemory)?.MenuMemory : null;
+                var cacheStart = Stopwatch.GetTimestamp();
+                var cached = menuMemory?.Recall(frame, scope, display, subtitleRegion);
+                if (cached is not null && IsCurrentScan() && IsCurrentScreen(frame))
+                {
+                    LiveDiagnostics.Record("screen.menu_memory.hit", Stopwatch.GetElapsedTime(cacheStart).TotalMilliseconds);
+                    post(() => ShowResults(cached, complete: true));
+                    return;
+                }
                 var nextProgress = 0L;
                 var results = await ScreenTranslation.TranslateOverlayAsync(
                     frame, reader, translator, subtitleRegion, progress: items =>
@@ -1812,7 +1822,13 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
                     waitForModel: WaitForDialogueAsync, quickRead: quickRead,
                     stableText: (text, box) => stability.CanShow(text, box, scanTick, englishToTurkish))
                     .ConfigureAwait(false);
-                post(() => ShowResults(results, complete: true));
+                post(() =>
+                {
+                    if (!quickRead && !cancellation.IsCancellationRequested && IsCurrentScan() &&
+                        IsCurrentScreen(frame) && CurrentSubtitle() is null)
+                        menuMemory?.Observe(frame, scope, display, subtitleRegion, KeepCurrentItems(frame, results));
+                    ShowResults(results, complete: true);
+                });
             }
             catch (OperationCanceledException) { }
             catch (Exception) { /* İkincil yazı okuma hatası konuşma dublajını durdurmaz. */ }

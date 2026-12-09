@@ -28,7 +28,13 @@ if command -v sha256sum > /dev/null; then ACTUAL=$(sha256sum "$WORK/$ASSET" | cu
 else ACTUAL=$(shasum -a 256 "$WORK/$ASSET" | cut -d' ' -f1); fi
 [[ "$ACTUAL" == "$SHA" ]] || { echo "pocket-tts özeti tutmadı: $ACTUAL"; exit 1; }
 case "$ASSET" in
-  *.zip) unzip -q -o "$WORK/$ASSET" -d "$WORK/x" ;;
+  *.zip)
+    if command -v unzip >/dev/null 2>&1; then
+      unzip -q -o "$WORK/$ASSET" -d "$WORK/x"
+    else
+      # setup-python (or the hosted Windows Python) provides zipfile without unzip.
+      python -m zipfile -e "$WORK/$ASSET" "$WORK/x"
+    fi ;;
   *) mkdir -p "$WORK/x" && tar xzf "$WORK/$ASSET" -C "$WORK/x" ;;
 esac
 FOUND=$(find "$WORK/x" -type f -name "$NAME" | head -1)
