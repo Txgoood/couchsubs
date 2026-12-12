@@ -140,3 +140,21 @@ final class DubbingModelTests: XCTestCase {
         XCTAssertTrue(local.hasSuffix("capitalize_first_letter: false\n"))
     }
 }
+
+final class InvalidSpeechDataTests: XCTestCase {
+    func testMalformedWaveDoesNotReachPlayer() {
+        let good = SpeechAudio(samples: [0, 0], sampleRate: 24000).wav
+        for index in [22, 24, 40] {
+            var bad = good
+            bad.replaceSubrange(index..<(index + 2), with: index == 40 ? [3, 0] : [0, 0])
+            XCTAssertThrowsError(try SpeechAudio(wav: bad))
+        }
+        var float = good
+        float[20] = 3
+        float[32] = 4
+        float[34] = 32
+        float.replaceSubrange(44..<48, with: [0, 0, 192, 127])
+        XCTAssertThrowsError(try SpeechAudio(wav: float))
+        XCTAssertNoThrow(try SpeechAudio(wav: good))
+    }
+}

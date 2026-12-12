@@ -130,7 +130,7 @@ public class ScreenTranslationTests
             new FakeTranslator(), englishToTurkish: true);
 
         Assert.Equal(2, items.Count(item => item.Translation == "Mağaza"));
-        Assert.Equal(label.Box, Assert.Single(items.Where(item => item.Translation == "Hedefi belirle")).Box);
+        Assert.Equal(label.Box, Assert.Single(items, item => item.Translation == "Hedefi belirle").Box);
     }
 
     [Fact]

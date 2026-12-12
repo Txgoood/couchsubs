@@ -33,17 +33,18 @@ public struct SpeechAudio: Equatable, Sendable {
             let id = String(decoding: bytes[offset..<offset + 4], as: UTF8.self)
             let size = u32(offset + 4)
             let body = offset + 8
-            if id == "fmt ", body + 16 <= bytes.count {
+            if id == "fmt " {
+                guard size >= 16, size <= bytes.count - body else { throw WAVError.unsupportedFormat }
                 format = u16(body)
-                channels = max(1, u16(body + 2))
+                channels = u16(body + 2)
                 rate = u32(body + 4)
                 bits = u16(body + 14)
                 // WAVE_FORMAT_EXTENSIBLE: asıl biçim alt türün ilk iki baytında.
-                if format == 0xFFFE, body + 26 <= bytes.count { format = u16(body + 24) }
+                if format == 0xFFFE, size >= 40 { format = u16(body + 24) }
             } else if id == "data" {
-                let end = size == 0 || size == 0xFFFF_FFFF || body + size > bytes.count ? bytes.count : body + size
+                let end = size == 0 || size == 0xFFFF_FFFF ? bytes.count : body + size
                 let frame = channels * bits / 8
-                guard frame > 0 else { throw WAVError.unsupportedFormat }
+                guard (1...384000).contains(rate), frame > 0, end <= bytes.count, end > body, (end - body) % frame == 0 else { throw WAVError.unsupportedFormat }
                 var samples: [Float] = []
                 samples.reserveCapacity((end - body) / frame)
                 var at = body
@@ -55,7 +56,9 @@ public struct SpeechAudio: Equatable, Sendable {
                     }
                 case (3, 32):
                     while at + frame <= end {
-                        samples.append(Float(bitPattern: UInt32(u32(at))))
+                        let value = Float(bitPattern: UInt32(u32(at)))
+                        guard value.isFinite else { throw WAVError.unsupportedFormat }
+                        samples.append(value)
                         at += frame
                     }
                 default:

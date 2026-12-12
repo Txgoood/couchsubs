@@ -38,26 +38,29 @@ public sealed class SpeechAudio(float[] samples, int sampleRate)
             throw new InvalidDataException("WAV değil");
         int format = 0, channels = 1, rate = 24000, bits = 16;
         var offset = 12;
-        while (offset + 8 <= bytes.Length)
+        while (offset <= bytes.Length - 8)
         {
             var id = Encoding.ASCII.GetString(bytes.Slice(offset, 4));
             var size = BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(offset + 4, 4));
             var body = offset + 8;
-            if (id == "fmt " && body + 16 <= bytes.Length)
+            if (id == "fmt ")
             {
+                if (size < 16 || size > bytes.Length - body) throw new InvalidDataException("WAV biçim başlığı eksik");
                 format = BinaryPrimitives.ReadUInt16LittleEndian(bytes.Slice(body, 2));
-                channels = Math.Max(1, (int)BinaryPrimitives.ReadUInt16LittleEndian(bytes.Slice(body + 2, 2)));
+                channels = BinaryPrimitives.ReadUInt16LittleEndian(bytes.Slice(body + 2, 2));
                 rate = (int)BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(body + 4, 4));
                 bits = BinaryPrimitives.ReadUInt16LittleEndian(bytes.Slice(body + 14, 2));
                 // WAVE_FORMAT_EXTENSIBLE: asıl biçim alt türün ilk iki baytında.
-                if (format == 0xFFFE && body + 26 <= bytes.Length) format = BinaryPrimitives.ReadUInt16LittleEndian(bytes.Slice(body + 24, 2));
+                if (format == 0xFFFE && size >= 40) format = BinaryPrimitives.ReadUInt16LittleEndian(bytes.Slice(body + 24, 2));
             }
             else if (id == "data")
             {
-                var end = size == 0 || size == uint.MaxValue || body + (long)size > bytes.Length ? bytes.Length : body + (int)size;
+                if (rate is <= 0 or > 384000 || channels == 0 || (format, bits) is not ((1, 16) or (3, 32)))
+                    throw new InvalidDataException("Geçersiz WAV biçimi");
+                long length = size is 0 or uint.MaxValue ? bytes.Length - body : size;
                 var frame = channels * bits / 8;
-                if (frame <= 0) throw new InvalidDataException("Desteklenmeyen WAV");
-                var samples = new float[(end - body) / frame];
+                if (length <= 0 || length > bytes.Length - body || length % frame != 0) throw new InvalidDataException("Desteklenmeyen WAV");
+                var samples = new float[(int)length / frame];
                 for (var i = 0; i < samples.Length; i++)
                 {
                     var at = bytes.Slice(body + i * frame);
@@ -67,6 +70,7 @@ public sealed class SpeechAudio(float[] samples, int sampleRate)
                         (3, 32) => BinaryPrimitives.ReadSingleLittleEndian(at),
                         _ => throw new InvalidDataException("Desteklenmeyen WAV"),
                     };
+                    if (!float.IsFinite(samples[i])) throw new InvalidDataException("Geçersiz WAV örneği");
                 }
                 return new SpeechAudio(samples, rate);
             }
@@ -134,6 +138,7 @@ public sealed class SpeechAudio(float[] samples, int sampleRate)
         {
             float sum = 0;
             for (var i = frame * hop; i < (frame + 1) * hop; i++) sum += Samples[i] * Samples[i];
+            if (!float.IsFinite(sum)) throw new InvalidDataException("Geçersiz ses seviyesi");
             levels[frame] = MathF.Sqrt(sum / hop);
         }
         var threshold = levels.Max() * 0.03f;

@@ -150,3 +150,7 @@ Bu dosya **yalnız Txgoood/couchsubs** deposunun kullanıcıya teslim ettiği e�
 - webOS oynatıcısı gelen Türkçe WAV'ı ayrı HTML Audio öğesinde çalar; oyun/HDMI ses seviyesine müdahale etmez.
 - AI konuşma tespiti, kaynak konuşma ayırma/susturma veya tam duygusal ses klonlamaya eşit değildir.
 - GitHub CI yeşil olması PS5 + LG webOS 2.0 gerçek cihaz testinin yapıldığı anlamına gelmez.
+
+## Build 218 — Windows 0.3.68 ve webOS 0.9.96
+
+WAV girdi doğrulaması, iptalden bağımsız TTS hazırlığı, sağlık kontrolü ve zaman aşımı. [Geliştirme sırası](DEVELOPMENT_PLAN.md) ve [test sonuçları](TEST_RESULTS.md).

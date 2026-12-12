@@ -14,7 +14,10 @@ public sealed class PocketTtsException(string message) : Exception(message);
 /// </summary>
 public sealed class PocketTtsServer(string executable, string config, string defaultVoice, int threads = 4) : IAsyncDisposable
 {
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly object _gate = new();
+    private Task? _startup;
+    private CancellationTokenSource? _lifetime;
+    private bool _disposed;
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(60) };
     private Process? _process;
     private int _port;
@@ -22,15 +25,41 @@ public sealed class PocketTtsServer(string executable, string config, string def
     /// <summary>Sunucu çalışmıyorsa başlatır ve modelin yüklenmesini bekler (ilk açılış birkaç saniye sürer).</summary>
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        Task startup;
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_startup is null || _startup.IsFaulted || _startup.IsCanceled ||
+                (_startup.IsCompletedSuccessfully && _process is not { HasExited: false }))
+            {
+                StopCore();
+                _lifetime = new CancellationTokenSource();
+                _startup = StartCheckedAsync(_lifetime.Token);
+            }
+            startup = _startup;
+        }
+        // Cancelling a subtitle must not interrupt warmup shared by the next subtitle.
+        await startup.WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task StartCheckedAsync(CancellationToken lifetime)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+        deadline.CancelAfter(TimeSpan.FromSeconds(90));
         try
         {
-            if (_process is { HasExited: false }) return;
-            await LaunchAsync(cancellationToken).ConfigureAwait(false);
+            await LaunchAsync(deadline.Token).ConfigureAwait(false);
         }
-        finally
+        catch (Exception error)
         {
-            _gate.Release();
+            lock (_gate)
+            {
+                if (!lifetime.IsCancellationRequested) CloseProcess();
+            }
+            if (error is OperationCanceledException && !lifetime.IsCancellationRequested)
+                throw new PocketTtsException("pocket-tts zamanında hazır olmadı");
+            throw;
         }
     }
 
@@ -58,6 +87,7 @@ public sealed class PocketTtsServer(string executable, string config, string def
         {
             throw new PocketTtsException($"pocket-tts başlamadı: {error.Message}");
         }
+        _process = process;
         // Seslendirme, altyazı okuma ve çeviriyle yarışıp onları geciktirmesin: işlemciyi en son o alır.
         try { process.PriorityClass = ProcessPriorityClass.BelowNormal; } catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
         // Kapanırsa sebebi hata mesajında görünsün: stderr'in son satırları saklanır.
@@ -72,13 +102,12 @@ public sealed class PocketTtsServer(string executable, string config, string def
             }
         };
         process.BeginErrorReadLine();
-        _process = process;
         _port = port;
         ChildProcessGuard.Attach(process);
 
-        var deadline = DateTime.UtcNow.AddSeconds(90);
-        while (DateTime.UtcNow < deadline)
+        while (true)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (process.HasExited)
             {
                 process.WaitForExit(); // stderr'in kalanı da okunsun
@@ -92,8 +121,7 @@ public sealed class PocketTtsServer(string executable, string config, string def
             catch (HttpRequestException) { /* henüz açılmadı */ }
             await Task.Delay(300, cancellationToken).ConfigureAwait(false);
         }
-        Stop();
-        throw new PocketTtsException("pocket-tts 90 saniyede açılmadı");
+
     }
 
     /// <summary>Kapanma iletisi: çıkış kodu ve pocket-tts'in yazdığı son anlamlı hata satırı.</summary>
@@ -119,6 +147,20 @@ public sealed class PocketTtsServer(string executable, string config, string def
 
     public void Stop()
     {
+        lock (_gate) StopCore();
+    }
+
+    private void StopCore()
+    {
+        _lifetime?.Cancel();
+        _lifetime?.Dispose();
+        _lifetime = null;
+        _startup = null;
+        CloseProcess();
+    }
+
+    private void CloseProcess()
+    {
         try
         {
             if (_process is { HasExited: false }) _process.Kill();
@@ -130,7 +172,11 @@ public sealed class PocketTtsServer(string executable, string config, string def
 
     public ValueTask DisposeAsync()
     {
-        Stop();
+        lock (_gate)
+        {
+            _disposed = true;
+            StopCore();
+        }
         _http.Dispose();
         return ValueTask.CompletedTask;
     }
