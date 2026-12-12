@@ -131,6 +131,34 @@ public sealed class PxPlayProfileLearningTests
         Assert.Null(learned.Get("JASON"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LongBatchRechecksEarlierSamplesAgainstNewCompetingProfile(bool automaticCompetitor)
+    {
+        var baseline = new GtaReferenceSpeakerBank();
+        var learned = new GtaReferenceSpeakerBank();
+        var learning = new PxPlayProfileLearning(baseline, learned);
+        var first = Voice(0);
+        var safe = Voice(0, .72f); // Cross-turn agreement, but below the competitor conflict threshold.
+        Assert.False(learning.Observe("JASON", 1, first, first, first));
+        var competitor = automaticCompetitor ? learned : baseline;
+        Assert.True(competitor.Add("LUCIA", first, 1, 1));
+
+        Assert.False(learning.Observe("JASON", 2, safe, safe, safe));
+        Assert.False(learning.Observe("JASON", 3, safe, safe, safe, out var status, out var count));
+        Assert.Equal("profile_guard", status);
+        Assert.Equal(0, count);
+        Assert.Null(learned.Get("JASON"));
+        Assert.Equal(1, competitor.Get("LUCIA")?.Count);
+
+        Assert.False(learning.Observe("JASON", 4, safe, safe, safe, out _, out count));
+        Assert.Equal(1, count);
+        Assert.False(learning.Observe("JASON", 5, safe, safe, safe));
+        Assert.True(learning.Observe("JASON", 6, safe, safe, safe));
+        Assert.Equal(3, learned.Get("JASON")?.Count);
+    }
+
     private static float[] Voice(int index, float variation = 0)
     {
         var vector = new float[16];

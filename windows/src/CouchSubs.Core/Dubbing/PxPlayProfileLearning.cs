@@ -103,6 +103,16 @@ public sealed class PxPlayProfileLearning(GtaReferenceSpeakerBank baseline, GtaR
         acceptedSamples = batch.Count;
         status = inconsistentBatch ? "pending_reset_voice_disagreement" : "pending";
         if (batch.Count < RequiredUtterances) return false;
+        // The bank can acquire another character while this batch is pending.
+        // Never publish an older sample now known to resemble another character.
+        if (batch.Any(sample => baseline.Conflicts(name, sample, 0.82f) ||
+            learned.Conflicts(name, sample, 0.82f)))
+        {
+            pending.Remove(name);
+            acceptedSamples = 0;
+            status = "profile_guard";
+            return false;
+        }
         var added = learned.AddReferences(name, batch, batch.Count, Agreement);
         pending.Remove(name);
         if (added) shortPending.Remove(name);
