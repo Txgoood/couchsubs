@@ -71,6 +71,25 @@ internal sealed class VisualMenuMemory
         }
         return JsonSerializer.Serialize(new { scope, display, exclude, frame.Width, frame.Height, Image = Convert.ToHexString(hash.GetHashAndReset()) });
     }
+    // OCR can return the same layout in a different detection order.
+    // Compare full items, counting duplicates, so changed text or placement still resets learning.
+    private static bool SameObservation(IReadOnlyList<ScreenTranslation.Item> first,
+        IReadOnlyList<ScreenTranslation.Item> second)
+    {
+        if (first.Count != second.Count) return false;
+        if (first.SequenceEqual(second)) return true;
+        var remaining = new Dictionary<ScreenTranslation.Item, int>();
+        foreach (var item in first)
+            remaining[item] = remaining.GetValueOrDefault(item) + 1;
+        foreach (var item in second)
+        {
+            if (!remaining.TryGetValue(item, out int count)) return false;
+            if (count == 1) remaining.Remove(item);
+            else remaining[item] = count - 1;
+        }
+        return remaining.Count == 0;
+    }
+
     private static bool OutsideDialogue(IReadOnlyList<ScreenTranslation.Item> items, CropRegion exclude) =>
         items.All(i => i.Box.Right <= exclude.Left || i.Box.Left >= exclude.Right ||
                        i.Box.Bottom <= exclude.Top || i.Box.Top >= exclude.Bottom);
@@ -89,7 +108,7 @@ internal sealed class VisualMenuMemory
         lock (gate)
         {
             if (entries.Any(e => e.Key == key)) { pending = null; return; }
-            if (pending is not { } previous || previous.Key != key || !previous.Items.SequenceEqual(items))
+            if (pending is not { } previous || previous.Key != key || !SameObservation(previous.Items, items))
             {
                 pending = new Entry(key, items.ToArray());
                 return;
@@ -159,7 +178,7 @@ internal sealed class VisualMenuMemory
         {
             if (regions.Any(e => e.Scope == key && e.Signature == signature)) { pendingRegion = null; return; }
             if (pendingRegion is not { } prior || prior.Scope != key || prior.Signature != signature ||
-                !prior.Items.SequenceEqual(headers))
+                !SameObservation(prior.Items, headers))
             {
                 pendingRegion = new RegionEntry(key, signature, headers);
                 return;

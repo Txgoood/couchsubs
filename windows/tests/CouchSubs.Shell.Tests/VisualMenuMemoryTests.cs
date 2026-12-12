@@ -109,6 +109,37 @@ public sealed class VisualMenuMemoryTests : IDisposable
         memory.ObserveMapHeader(frame, Scope, "display", Exclude, Items());
         Assert.NotNull(memory.RecallMapHeader(frame, Scope, "display", Exclude));
     }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SameItemsInDifferentOcrOrderConfirmMenu(bool mapHeader)
+    {
+        var memory = new VisualMenuMemory(path);
+        var frame = Menu();
+        void Observe(VisualMenuMemory m, ScreenTranslation.Item[] items)
+        {
+            if (mapHeader) m.ObserveMapHeader(frame, Scope, "display", Exclude, items);
+            else m.Observe(frame, Scope, "display", Exclude, items);
+        }
+        IReadOnlyList<ScreenTranslation.Item>? Recall(VisualMenuMemory m) => mapHeader
+            ? m.RecallMapHeader(frame, Scope, "display", Exclude)
+            : m.Recall(frame, Scope, "display", Exclude);
+
+        var items = Items();
+        Observe(memory, items);
+        Assert.Null(Recall(memory));
+        var changed = items.Reverse().ToArray();
+        changed[0] = changed[0] with { Translation = "Destek" };
+        Observe(memory, changed);
+        Assert.Null(Recall(memory));
+        Observe(memory, items);
+        Assert.Null(Recall(memory));
+        Observe(memory, items.Reverse().ToArray());
+        var remembered = Recall(new VisualMenuMemory(path));
+        Assert.NotNull(remembered);
+        Assert.Equal(items, remembered.Reverse());
+    }
+
     public void Dispose()
     {
         var folder = Path.GetDirectoryName(path)!;
