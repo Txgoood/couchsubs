@@ -7,6 +7,16 @@ namespace CouchSubs.Shell.Tests;
 public sealed class SmartDubbingTimingPolicyTests
 {
     [Fact]
+    public void IdenticalTextOnDifferentConfirmedTurnsIsNotAnOcrDuplicate()
+    {
+        var policy = new SmartDubbingTimingPolicy();
+        var line = new SpokenLine("No!", "Hayır!", "Alice") { OriginalTurn = 1 };
+        Assert.True(policy.Accept([line], 1000));
+        Assert.False(policy.Accept([line], 1100));
+        Assert.True(policy.Accept([line with { OriginalTurn = 2 }], 1200));
+    }
+
+    [Fact]
     public void DuplicateOcrFrameIsIgnoredButNewDialogueIsKept()
     {
         var p = new SmartDubbingTimingPolicy();

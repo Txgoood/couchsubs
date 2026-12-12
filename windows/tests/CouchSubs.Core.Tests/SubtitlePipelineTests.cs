@@ -122,6 +122,27 @@ internal sealed class FakeSender : ISubtitleSender
 
 public class SubtitlePipelineTests
 {
+    private sealed class DialogueTranslator : ITextTranslator
+    {
+        public Task<string> TranslateAsync(string text, CancellationToken cancellationToken = default) =>
+            Task.FromResult("MIRA: Nereye gitti?\nOSCAR: Hiç bilmiyorum.");
+    }
+
+    [Fact]
+    public async Task LiveDialogueTracksCaptureTimeAndIndividualTurnIds()
+    {
+        const string caption = "MIRA: Where did he go?\nOSCAR: I have no idea.";
+        var pipeline = new SubtitlePipeline(new FakeReader(caption, caption), new DialogueTranslator(), new FakeSender());
+        var spoken = new List<SpokenLine>();
+        pipeline.SpeechReady += (lines, _) => spoken.AddRange(lines);
+        var before = Environment.TickCount64;
+        await Run(pipeline, 2);
+        Assert.Equal(2, spoken.Count);
+        Assert.True(spoken[0].TurnId > 0 && spoken[1].TurnId > spoken[0].TurnId);
+        Assert.All(spoken, line => Assert.InRange(line.ObservedMs!.Value, before, Environment.TickCount64));
+        Assert.True(spoken[1].EstimatedSourceEndMs > spoken[0].EstimatedSourceEndMs);
+    }
+
     [Fact]
     public async Task PcDialogueSpeaksInOrderEvenWhenSecondTranslationReturnsFirst()
     {

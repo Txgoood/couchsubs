@@ -22,6 +22,9 @@ public sealed class SmartDubbingTimingPolicy
         var hash = new HashCode();
         foreach (var line in lines)
         {
+            // A confirmed new speaker cue can legitimately repeat the same words.
+            hash.Add(line.OriginalTurn);
+            hash.Add(line.NewTurn);
             hash.Add(line.English.Trim(), StringComparer.OrdinalIgnoreCase);
             hash.Add(line.Turkish.Trim(), StringComparer.OrdinalIgnoreCase);
             hash.Add(line.Speaker?.Trim(), StringComparer.OrdinalIgnoreCase);

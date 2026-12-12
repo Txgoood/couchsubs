@@ -162,3 +162,7 @@ Konuşmacı ve çeviri aynı önbellek girdisinde saklanır. Son kullanılan gir
 ## Build 220 — Windows 0.3.70 ve webOS 0.9.98
 
 PS5 oturumu, seçili analiz özellikleri için ses akışını hazır tutar. Dublaj kapatıldığında konuşmacı ve konuşma analizi durur. Cihaz değişiminde ses akışı yoksa yeniden bağlantı uyarısı gösterilir.
+
+## Build 221 — Windows 0.3.71 ve webOS 0.9.99
+
+Her replik için işlem içi kimlik, görüntü yakalama zamanı ve tahmini konuşma bitişi. Akıllı zamanlama yakalamadan itibaren süreyi sayar, konuşma sırası değişince aynı kelimeleri tekrara saymaz. Uygun çıkışlarda sınırlı hızlandırma kullanır.

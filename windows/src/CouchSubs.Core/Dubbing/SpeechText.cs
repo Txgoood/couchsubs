@@ -13,6 +13,8 @@ public sealed record SpokenLine(string English, string Turkish, string? Speaker 
 {
     public bool IdentifiedByAudio { get; init; }
     public int? OriginalTurn { get; init; }
+    public long? ObservedMs { get; init; }
+    public long TurnId { get; init; }
     public int? DiagnosticId { get; init; }
     public long? PlayBeforeMs { get; init; }
     public long? EstimatedSourceEndMs { get; init; }

@@ -7,6 +7,7 @@ namespace CouchSubs.Core;
 /// <summary>Kare → bölge → yazı tanıma → kararlılık → çeviri → TV.</summary>
 public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator translator, ISubtitleSender sender, ReadScheduler? scheduler = null)
 {
+    private static long nextTurnId;
     private readonly object gate = new();
     private readonly DialogueContext dialogueContext = new();
     public bool UseEnglishDialogueContext { get; init; }
@@ -235,7 +236,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
                     var box = reading.Box?.PlacedIn(area).CenteredOnScreen();
                     var source = action.Text!;
                     var input = UseEnglishDialogueContext && requestSpeech ? dialogueContext.Observe(source, now) : source;
-                    var task = TranslateAndForget(source, input, box, number, current, requestSpeech, tokenSource);
+                    var task = TranslateAndForget(source, input, box, number, current, requestSpeech, tokenSource, capturedAt);
                     if (!task.IsCompleted) translations[number] = task;
                     break;
             }
@@ -264,10 +265,10 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
     };
 
     private async Task TranslateAndForget(string source, string input, TextBox? box, int number, int current, bool speechEligible,
-        CancellationTokenSource tokenSource)
+        CancellationTokenSource tokenSource, long capturedAt)
     {
         string? translated = null;
-        try { translated = await Translate(source, input, box, number, current, speechEligible, tokenSource.Token); }
+        try { translated = await Translate(source, input, box, number, current, speechEligible, tokenSource.Token, capturedAt); }
         finally
         {
             lock (gate)
@@ -309,7 +310,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
     }
 
     private async Task<string?> Translate(string source, string input, TextBox? box, int number, int current, bool speechEligible,
-        CancellationToken token)
+        CancellationToken token, long capturedAt)
     {
         string translated;
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -380,7 +381,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
         PairShown?.Invoke(source, translated);
         PairShownWithContext?.Invoke(source, translated, input != source);
         if (speech is not null)
-            DispatchSpeech(speech, source, translated, () => CanStartSpeech(current, number));
+            DispatchSpeech(speech, source, translated, () => CanStartSpeech(current, number), observedMs: capturedAt);
         return translated;
     }
 
@@ -402,6 +403,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
             ? EstimateCaptionTurnEnds(source, spoken, observed) : null;
         speech(spoken.Select((line, index) => line with
         {
+            TurnId = Interlocked.Increment(ref nextTurnId), ObservedMs = observedMs,
             DiagnosticId = lineId, PlayBeforeMs = deadline, EstimatedSourceEndMs = estimatedEnds?[index],
             OriginalTurn = spoken.Count == 1 && line.Speaker is not null ? originalTurn : null
         }).ToArray(), canStart);

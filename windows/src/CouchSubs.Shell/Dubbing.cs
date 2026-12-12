@@ -268,7 +268,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
     public void Speak(IReadOnlyList<SpokenLine> lines, Func<bool>? canStart = null)
     {
         if (lines.Count == 0) return;
-        if (FinishCurrentLine && lines.Count > 1) lines = JoinSameSpeaker(lines);
+        if ((FinishCurrentLine || SmartTiming) && lines.Count > 1) lines = JoinSameSpeaker(lines);
         if (lines[0].PlayBeforeMs is null && canStart?.Invoke() == false)
         {
             Interlocked.Add(ref lateLines, lines.Count);
@@ -340,6 +340,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                 {
                     English = $"{current.English} {line.English}",
                     Turkish = $"{current.Turkish} {line.Turkish}",
+                    EstimatedSourceEndMs = line.EstimatedSourceEndMs ?? current.EstimatedSourceEndMs,
                     OriginalTurn = null,
                 };
         }
@@ -471,7 +472,8 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
             if (result is not { } ready) break;
             bool tooLate;
             lock (gate)
-                tooLate = SmartTiming && !timingPolicy.ShouldPlay(ready.SubmittedMs, Environment.TickCount64);
+                tooLate = SmartTiming && !ready.Preview && !timingPolicy.ShouldPlay(
+                    ready.Line.ObservedMs ?? ready.SubmittedMs, Environment.TickCount64);
             if (tooLate || !IsQueuedLineCurrent(ready.Line, ready.SubmittedMs, ready.CanStart))
             {
                 Interlocked.Increment(ref lateLines);
@@ -535,7 +537,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
         LiveDiagnostics.Record("dubbing.pc_queue_drop", age, reason,
             line: line.DiagnosticId ?? LiveDiagnostics.LineKey(line.Turkish));
 
-    private static double PcPlaybackRate(double durationMs, long? nextTurnBudgetMs)
+    private static double PlaybackRateForBudget(double durationMs, long? nextTurnBudgetMs)
     {
         if (nextTurnBudgetMs is not { } budget || durationMs < 250 || budget >= durationMs)
             return 1;
@@ -717,19 +719,19 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
         var pcDialogue = output == DubbingOutput.Computer && FinishCurrentLine && !ready.Preview;
         var speech = ready.Audio;
         var now = Environment.TickCount64;
-        if (pcDialogue)
+        if (pcDialogue || (SmartTiming && !ready.Preview && ready.Line.EstimatedSourceEndMs.HasValue))
         {
             long? nextBudget;
             lock (gate)
             {
                 if (number != generation) return;
-                nextBudget = LiveDialogueFit.PlaybackBudget(ready.Line.EstimatedSourceEndMs, FollowingPcDeadline(now), now);
+                nextBudget = LiveDialogueFit.PlaybackBudget(ready.Line.EstimatedSourceEndMs, pcDialogue ? FollowingPcDeadline(now) : null, now);
             }
-            var rate = PcPlaybackRate(speech.Duration * 1000, nextBudget);
+            var rate = PlaybackRateForBudget(speech.Duration * 1000, nextBudget);
             if (rate > 1)
             {
                 speech = speech.WithVoiceRate(rate);
-                LiveDiagnostics.Record("dubbing.pc_playback_rate", score: (float)rate,
+                LiveDiagnostics.Record(pcDialogue ? "dubbing.pc_playback_rate" : "dubbing.playback_rate", score: (float)rate,
                     line: ready.Line.DiagnosticId ?? LiveDiagnostics.LineKey(ready.Line.Turkish));
             }
         }
@@ -769,6 +771,9 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                 PlaybackStarted?.Invoke(ready.Line);
                 if (disposed || number != generation) return;
                 var line = ready.Line.DiagnosticId ?? LiveDiagnostics.LineKey(ready.Line.Turkish);
+                if (ready.Line.ObservedMs is { } captured)
+                    LiveDiagnostics.Record("dubbing.capture_to_request", now - captured, output.ToString(),
+                        line: line, boundary: ready.Line.TurnId.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 LiveDiagnostics.Record("dubbing.playback_queue", now - ready.SynthesizedMs, output.ToString(), line: line);
                 LiveDiagnostics.Record("dubbing.playback_request", now - ready.SubmittedMs, output.ToString(), line: line);
                 if (pcDialogue && ready.Line.EstimatedSourceEndMs is { } end)

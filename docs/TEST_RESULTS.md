@@ -11,3 +11,7 @@ Linux üzerinde .NET 10 Release derlemesi 0 hata, 0 uyarı. Yeni SpeechRecoveryT
 ## Build 220
 
 Release derlemesinde 0 uyarı, 0 hata. 250 Shell testi geçti. Sahte PS5 oturumunda TV ve kulaklık için ayrı ayrı 100 açma kapama döngüsü, metin modu, yeniden başlatma ve eski oturumdan gelen PCM test edildi. Fiziksel cihaz testi bekliyor.
+
+## Build 221
+
+546 Core ve 251 Shell testi geçti. Yeni zamanlama testinde ilk çeviri taklidi kaynak metne çok benzediği için gerçek uygulamanın benzerlik filtresine takıldı. İki ayrı Türkçe replikle yeniden çalıştırıldı. Derleme 0 uyarı ve 0 hata.
