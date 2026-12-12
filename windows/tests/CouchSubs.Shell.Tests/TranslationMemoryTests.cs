@@ -12,6 +12,51 @@ public sealed class TranslationMemoryTests : IDisposable
     private string FilePath => Path.Combine(folder, "memory.json");
     private static readonly TranslationMemoryScope Gta = new("GTA VI", "en", "tr");
 
+
+    [Fact]
+    public async Task BrokenPrimaryFallsBackToLastValidVersionAndPreservesDamagedFile()
+    {
+        var memory = new FileTranslationMemory(FilePath);
+        await memory.SaveAsync(new(Gta, "Wait", "Bekle"));
+        await memory.SaveAsync(new(Gta, "Now", "Şimdi"));
+        await File.WriteAllTextAsync(FilePath, "{broken");
+        var reopened = new FileTranslationMemory(FilePath);
+        Assert.True(reopened.TryGet(Gta, "Wait", out var saved));
+        Assert.Equal("Bekle", saved);
+        await reopened.SaveAsync(new(Gta, "Go", "Git"));
+        Assert.Equal("{broken", File.ReadAllText(Assert.Single(Directory.GetFiles(folder, "*.damaged-*"))));
+        Assert.Equal(2, new FileTranslationMemory(FilePath).Saved(Gta).Count);
+    }
+
+    [Fact]
+    public async Task LatestManualVariantWinsAndRemovalAppliesToAllVariants()
+    {
+        var memory = new FileTranslationMemory(FilePath);
+        await memory.SaveAsync(new(Gta, "Let's go", "Gidelim"));
+        await memory.SaveAsync(new(Gta, "Let’s go", "Hadi"));
+        var reopened = new FileTranslationMemory(FilePath);
+        foreach (var text in new[] { "Let's go", "LET’S GO", "Let’s   go" })
+        {
+            Assert.True(reopened.TryGet(Gta, text, out var translated));
+            Assert.Equal("Hadi", translated);
+        }
+        Assert.Single(reopened.Saved(Gta));
+        await reopened.RemoveAsync(Gta, "LET'S GO");
+        Assert.False(new FileTranslationMemory(FilePath).TryGet(Gta, "Let’s go", out _));
+    }
+
+    [Fact]
+    public void InvalidLibraryEntriesCannotCrashOrReturnNull()
+    {
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(FilePath + ".library.json",
+            """{"Scope":{"Game":"GTA VI","SourceLanguage":"en","TargetLanguage":"tr"},"Source":"demo","Lines":{"GO":null,"STOP":"Dur"},"Ambiguous":[null]}""");
+        var memory = new FileTranslationMemory(FilePath);
+        Assert.False(memory.TryGet(Gta, "Go", out _));
+        Assert.True(memory.TryGet(Gta, "Stop", out var stop));
+        Assert.Equal("Dur", stop);
+    }
+
     [Fact]
     public async Task ExistingUnsafeAutomaticRecordIsNotReusedAndManualCorrectionWins()
     {

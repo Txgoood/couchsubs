@@ -13,16 +13,14 @@ namespace CouchSubs.Translation;
 /// </summary>
 public sealed class MarianTranslator : ITextTranslator, IDisposable
 {
-    /// <summary>Önbellek sınırsız büyümesin; dolunca boşaltmak bir oturum için yeterli.</summary>
     private const int CacheLimit = 4096;
 
     private readonly Func<ISentenceEngine> _engineFactory;
     private readonly Func<bool> _isInstalled;
-    private readonly ConcurrentDictionary<string, string> _cache = new(StringComparer.Ordinal);
+    private readonly TranslationCache<CachedDialogue> _cache = new(CacheLimit);
     /// <summary>Konuşmacı etiketlerinden öğrenilen adlar (küçük harfle); cümle içinde de büyük harfle kalırlar.</summary>
     private readonly ConcurrentDictionary<string, byte> _names = new(StringComparer.Ordinal);
-    /// <summary>Altyazı → seslendirilecek cümleler (dublaj).</summary>
-    private readonly ConcurrentDictionary<string, IReadOnlyList<SpokenLine>> _speech = new(StringComparer.Ordinal);
+    private readonly TranslationCache<string> _sentences = new(CacheLimit);
     // Model tek seferde bir cümle çevirir: paralel çalıştırmak çekirdekleri paylaştırıp her satırı yavaşlatır.
     private readonly SemaphoreSlim _gate = new(1, 1);
     private ISentenceEngine? _engine;
@@ -52,7 +50,7 @@ public sealed class MarianTranslator : ITextTranslator, IDisposable
     public async Task<string> TranslateAsync(string text, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(text);
-        if (_cache.TryGetValue(text, out var cached)) return cached;
+        if (_cache.TryGetValue(text, out var cached)) return cached.Text;
 
         var builder = new StringBuilder();
         var pieces = SubtitleSegmenter.Split(text);
@@ -69,27 +67,18 @@ public sealed class MarianTranslator : ITextTranslator, IDisposable
                 translations.Add(null);
                 continue;
             }
-            if (!_cache.TryGetValue(piece.Text, out var sentence))
+            if (!_sentences.TryGetValue(piece.Text, out var sentence))
                 sentence = await TranslateUncachedAsync(piece.Text, cancellationToken).ConfigureAwait(false);
             builder.Append(sentence);
             translations.Add(sentence);
         }
-        if (_speech.Count >= 512) _speech.Clear();
-        _speech[text] = SpeechScript.Lines(pieces, translations);
         var result = builder.ToString();
-        Remember(text, result);
+        _cache.Store(text, new(result, SpeechScript.Lines(pieces, translations)));
         return result;
     }
 
     public IReadOnlyList<SpokenLine> SpokenLines(string text) =>
-        _speech.TryGetValue(text, out var lines) ? lines
-        : _cache.TryGetValue(text, out var translation) ? [new SpokenLine(text, translation)] : [];
-
-    private void Remember(string source, string translation)
-    {
-        if (_cache.Count >= CacheLimit) _cache.Clear();
-        _cache[source] = translation;
-    }
+        _cache.TryGetValue(text, out var entry) ? entry.Lines : [];
 
     private async Task<string> TranslateUncachedAsync(string sentence, CancellationToken cancellationToken)
     {
@@ -98,13 +87,13 @@ public sealed class MarianTranslator : ITextTranslator, IDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             // Beklerken başka bir çağrı aynı cümleyi çevirmiş olabilir.
-            if (_cache.TryGetValue(sentence, out var cached)) return cached;
+            if (_sentences.TryGetValue(sentence, out var cached)) return cached;
             // Çıkarım CPU'yu saniyenin onda biri kadar tutar; çağıranın (arayüz) iş parçacığını bloklamasın.
             var input = GameEnglish.Plain(SubtitleSegmenter.NormalizeCase(sentence, _names.Keys.ToHashSet(StringComparer.Ordinal)));
             var translation = await Task.Run(() => (_engine ??= CreateEngine()).Translate(input, cancellationToken), cancellationToken)
                 .ConfigureAwait(false);
             // Sıra bırakılmadan önce önbelleğe yazılır; sırada bekleyen aynı cümle yeniden çevrilmez.
-            Remember(sentence, translation);
+            _sentences.Store(sentence, translation);
             return translation;
         }
         finally

@@ -154,3 +154,7 @@ Bu dosya **yalnız Txgoood/couchsubs** deposunun kullanıcıya teslim ettiği e�
 ## Build 218 — Windows 0.3.68 ve webOS 0.9.96
 
 WAV girdi doğrulaması, iptalden bağımsız TTS hazırlığı, sağlık kontrolü ve zaman aşımı. [Geliştirme sırası](DEVELOPMENT_PLAN.md) ve [test sonuçları](TEST_RESULTS.md).
+
+## Build 219 — Windows 0.3.69 ve webOS 0.9.97
+
+Konuşmacı ve çeviri aynı önbellek girdisinde saklanır. Son kullanılan girdiler korunur. Eşdeğer manuel kayıtlarda son düzenleme geçerlidir. Çeviri hafızasının önceki geçerli sürümü .bak olarak tutulur. Bozuk dosya yedekten kurtarıldıktan sonraki ilk yazmada ayrı saklanır.

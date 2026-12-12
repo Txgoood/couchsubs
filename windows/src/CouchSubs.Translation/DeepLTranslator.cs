@@ -30,8 +30,7 @@ public sealed class DeepLTranslator : ITextTranslator
     private readonly HttpClient _http;
     private readonly DeepLAvailability _availability;
     private readonly TimeSpan _requestBudget;
-    private readonly ConcurrentDictionary<string, string> _cache = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, IReadOnlyList<SpokenLine>> _speech = new(StringComparer.Ordinal);
+    private readonly TranslationCache<CachedDialogue> _cache = new(CacheLimit);
     private readonly ConcurrentDictionary<string, byte> _names = new(StringComparer.Ordinal);
     private string? _previous;
 
@@ -56,7 +55,7 @@ public sealed class DeepLTranslator : ITextTranslator
     {
         ArgumentNullException.ThrowIfNull(text);
         cancellationToken.ThrowIfCancellationRequested();
-        if (_cache.TryGetValue(text, out var cached)) return cached;
+        if (_cache.TryGetValue(text, out var cached)) return cached.Text;
         if (!_availability.UseOnline(out var checkQuota))
         {
             if (checkQuota) _ = ProbeQuotaAsync();
@@ -115,19 +114,14 @@ public sealed class DeepLTranslator : ITextTranslator
             builder.Append(sentence ?? piece.Text);
             translations.Add(sentence);
         }
-        if (_speech.Count >= 512) _speech.Clear();
-        _speech[text] = SpeechScript.Lines(pieces, translations);
         var result = builder.ToString();
-        if (_cache.Count >= CacheLimit) _cache.Clear();
-        _cache[text] = result;
+        _cache.Store(text, new(result, SpeechScript.Lines(pieces, translations)));
         _previous = text;
         return result;
     }
 
     public IReadOnlyList<SpokenLine> SpokenLines(string text) =>
-        _speech.TryGetValue(text, out var lines) ? lines
-        : _cache.TryGetValue(text, out var translation) ? [new SpokenLine(text, translation)]
-        : _fallback?.SpokenLines(text) ?? [];
+        _cache.TryGetValue(text, out var entry) ? entry.Lines : _fallback?.SpokenLines(text) ?? [];
 
     private async Task<string> FallbackAsync(string text, CancellationToken cancellationToken) =>
         _fallback is null ? throw new TranslatorException(TranslatorStatus.NeedsDownload)

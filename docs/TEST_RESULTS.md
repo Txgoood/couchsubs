@@ -3,3 +3,7 @@
 ## Build 218
 
 Linux üzerinde .NET 10 Release derlemesi 0 hata, 0 uyarı. Yeni SpeechRecoveryTests grubunda eski kodda 8 hata görüldü. Düzeltme sonrası 10/10 başarılı. Toplam 961 .NET testi başarılı, yerel Windows DLL gerektiren 4 Remote Play testi atlandı. OPUS, Silero ve Sherpa dosyaları kullanıldı. 12 Python testi ve webOS JS sözdizimi kontrolü geçti. Swift testleri eklendi, Mac ve fiziksel cihaz sonuçları bekliyor. TTS açılış testi gerçek motor yerine hazır olmayan yerel bir süreç kullanıyor.
+
+## Build 219
+
+Önceki sürümde dört yeni senaryo başarısız oldu. Düzeltme sonrası Release derlemesinde 0 uyarı ve 0 hata. 966 .NET testi başarılı, 4 yerel Windows testi atlandı. İki çevirici için 10.000 sentetik metin, manuel düzeltme ve silme, geçersiz kayıt ve yedekten kurtarma denendi. DeepL deneyi yerel sahte yanıt kullanır.

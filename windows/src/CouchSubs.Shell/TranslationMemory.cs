@@ -73,7 +73,7 @@ public sealed partial class FileTranslationMemory : ITranslationMemory
         this.legacyPath = legacyPath;
         MenuMemory = new VisualMenuMemory(this.path + ".menus.json");
         library = LocalTranslationLibrary.Load(this.path + ".library.json");
-        try { snapshot = new Snapshot(Read()); }
+        try { snapshot = new Snapshot(Read(out _)); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
             // A damaged or unreadable file must not interrupt translation. Mutations re-read it before writing.
@@ -120,9 +120,7 @@ public sealed partial class FileTranslationMemory : ITranslationMemory
         MenuMemory.Invalidate();
         return UpdateAsync(stored =>
         {
-            if (stored.Equivalent.TryGetValue(key.Equivalent(), out var prior) &&
-                (prior.Excluded || prior.AutomaticallySavedAt is not null))
-                stored.Lines.Remove(Key.For(prior.Scope, prior.Source));
+            stored.RemoveVariants(key);
             stored.Lines[key] = new(line.Scope, line.Source, line.Translation.Trim());
             return true;
         });
@@ -132,7 +130,9 @@ public sealed partial class FileTranslationMemory : ITranslationMemory
     {
         MenuMemory.Invalidate();
         // Keep the exclusion so the next OCR pass does not save the deleted entry again.
-        stored.Lines[Key.For(scope, source)] = new(scope, source, "") { Excluded = true };
+        var key = Key.For(scope, source);
+        stored.RemoveVariants(key);
+        stored.Lines[key] = new(scope, source, "") { Excluded = true };
         return true;
     });
 
@@ -227,21 +227,23 @@ public sealed partial class FileTranslationMemory : ITranslationMemory
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 // Merge with disk while holding the file lock in case two app instances are open.
                 using var guard = File.Open(path + ".lock", FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
-                var stored = new Snapshot(Read());
-                if (update(stored)) Write(stored.Lines.Values);
+                var stored = new Snapshot(Read(out var recovered));
+                if (update(stored)) Write(stored.Lines.Values, recovered);
                 Volatile.Write(ref snapshot, new Snapshot(stored.Lines));
             }).ConfigureAwait(false);
         }
         finally { writes.Release(); }
     }
 
-    private void Write(IEnumerable<TranslationMemoryLine> lines)
+    private void Write(IEnumerable<TranslationMemoryLine> lines, bool recovered)
     {
         var temporary = path + ".tmp";
         try
         {
             using (var output = File.Create(temporary)) JsonSerializer.Serialize(output, lines);
-            File.Move(temporary, path, overwrite: true);
+            if (File.Exists(path))
+                File.Replace(temporary, path, recovered ? path + ".damaged-" + Guid.NewGuid().ToString("N") : path + ".bak");
+            else File.Move(temporary, path);
         }
         finally
         {
@@ -249,8 +251,19 @@ public sealed partial class FileTranslationMemory : ITranslationMemory
         }
     }
 
-    private Dictionary<Key, TranslationMemoryLine> Read() =>
-        Read(path) ?? (legacyPath is null ? null : Read(legacyPath)) ?? [];
+    private Dictionary<Key, TranslationMemoryLine> Read(out bool recovered)
+    {
+        recovered = false;
+        try { return Read(path) ?? (legacyPath is null ? null : Read(legacyPath)) ?? []; }
+        catch (JsonException)
+        {
+            var backup = Read(path + ".bak");
+            if (backup is null) throw;
+            recovered = true;
+            LiveDiagnostics.Record("memory.backup_recovered");
+            return backup;
+        }
+    }
 
     private static Dictionary<Key, TranslationMemoryLine>? Read(string file)
     {
@@ -276,6 +289,14 @@ public sealed partial class FileTranslationMemory : ITranslationMemory
     {
         public Dictionary<Key, TranslationMemoryLine> Lines { get; } = lines;
         public Dictionary<Key, TranslationMemoryLine> Equivalent { get; } = Index(lines);
+
+        public void RemoveVariants(Key key)
+        {
+            var normalized = key.Equivalent();
+            if (!Equivalent.ContainsKey(normalized)) return;
+            foreach (var candidate in Lines.Keys.Where(k => k.Scope == key.Scope && k.Equivalent() == normalized).ToArray())
+                Lines.Remove(candidate);
+        }
 
         private static Dictionary<Key, TranslationMemoryLine> Index(Dictionary<Key, TranslationMemoryLine> lines)
         {

@@ -180,4 +180,21 @@ public class DeepLTranslatorTests
 
         Assert.Equal(OnlineKeyState.Invalid, (await DeepLTranslator.CheckAsync("  ")).State);
     }
+
+    [Fact]
+    public async Task DialogueSurvivesLongSessionAndEviction()
+    {
+        using var http = new HttpClient(new FakeDeepL(Echo));
+        var translator = new DeepLTranslator("test:fx", new FakeLocal(), http);
+        const string caption = "ALICE: Let's go.\nBOB: Wait for me.";
+        for (var i = 0; i <= 10000; i++)
+        {
+            if (i is 0 or 511 or 512 or 513 or 4096 or 10000)
+            {
+                await translator.TranslateAsync(caption);
+                Assert.Equal(new[] { "ALICE", "BOB" }, translator.SpokenLines(caption).Select(line => line.Speaker));
+            }
+            await translator.TranslateAsync($"Message number {i}.");
+        }
+    }
 }

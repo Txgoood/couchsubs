@@ -166,4 +166,20 @@ public class MarianTranslatorTests
         // Önbellekteki satır hâlâ döner; motor gerekmez.
         Assert.Equal("WAIT!", await translator.TranslateAsync("Wait!"));
     }
+
+    [Fact]
+    public async Task DialogueSurvivesLongSessionAndEviction()
+    {
+        using var translator = Create().Item1;
+        const string caption = "ALICE: Let's go.\nBOB: Wait for me.";
+        for (var i = 0; i <= 10000; i++)
+        {
+            if (i is 0 or 511 or 512 or 513 or 4096 or 10000)
+            {
+                await translator.TranslateAsync(caption);
+                Assert.Equal(new[] { "ALICE", "BOB" }, translator.SpokenLines(caption).Select(line => line.Speaker));
+            }
+            await translator.TranslateAsync($"Message number {i}.");
+        }
+    }
 }

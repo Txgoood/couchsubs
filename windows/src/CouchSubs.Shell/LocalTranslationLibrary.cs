@@ -101,7 +101,12 @@ internal sealed class LocalTranslationLibrary
         {
             using var f = File.OpenRead(path);
             var value = JsonSerializer.Deserialize<Stored>(f);
-            return value is null || value.Scope is null || value.Lines is null ? Empty : new(value);
+            if (value?.Scope is not { Game.Length: > 0, SourceLanguage.Length: > 0, TargetLanguage.Length: > 0 } ||
+                value.Lines is null) return Empty;
+            value.Ambiguous?.RemoveWhere(string.IsNullOrWhiteSpace);
+            foreach (var (key, target) in value.Lines)
+                if (!Safe(key) || !Safe(target)) value.Lines.Remove(key);
+            return new(value);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return Empty; }
     }
