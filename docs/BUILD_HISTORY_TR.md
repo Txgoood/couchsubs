@@ -170,3 +170,11 @@ Her replik için işlem içi kimlik, görüntü yakalama zamanı ve tahmini konu
 ## Build 222 — Windows 0.3.72 ve webOS 0.9.100
 
 TV sesini önceden yükleme ve klip bazlı oynatma bildirimleri. Windows, durum bildirmeyen eski TV uygulamaları için önceki süre sınırını kullanır. Sesli uyarı hatalarını bekletmeden bildirir. Yeni altyazının eski repliği bilerek kestiği modlar korunur.
+
+## 223 · Ölçüm aracı
+
+Referans konuşma, karışım ve ayrılmış sesi karşılaştıran çevrimdışı araç. RNNoise çıktısında arka plan sızıntısı saptandı.
+
+## Build 224 — Windows 0.3.74 ve webOS 0.9.102
+
+PULSE 3D için PCM16 verisi doğrudan halka tampona alınır. Türkçe ses kapalıysa oyun kısılmaz. Ayrılmış stereo kareler için yinelenen yazma ve 90 ms üzeri gecikme kontrolü eklendi. Güvenilir ayrıştırıcı belirlenene kadar canlı kaynak ham oyun sesini kullanır.

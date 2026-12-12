@@ -23,3 +23,7 @@ Release derlemesinde 0 uyarı, 0 hata. 250 Shell testi geçti. Sahte PS5 oturumu
 ## 223 · Çevrimdışı ölçüm
 
 5 akış ve 10 referans testi geçti. RNNoise gerçek alt süreci sentetik ses ile çalıştırıldı. Oyun sesi kullanılmadı. Bu araç değişikliği masaüstü ve TV uygulamalarının numarasını değiştirmez.
+
+## 224
+
+975 .NET testi geçti, 4 Windows testi atlandı. İlk koşuda hızlı sıra testi zaman aşımına uğradı. İlk repliğin süresi korundu, diğer test replikleri kısaltıldı ve Shell paketinin 251 testi geçti. PCM16 için 1.000 rastgele yazma ve okuma karşılaştırması yapıldı. Donanım denenmedi.

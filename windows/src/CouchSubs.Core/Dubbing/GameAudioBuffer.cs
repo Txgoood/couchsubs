@@ -43,6 +43,27 @@ public sealed class GameAudioBuffer
     }
 
     /// <summary>Önceki en eski örnekleri atarak yeni akışı yaz (tahsis yok).</summary>
+    public void WritePcm16(ReadOnlySpan<short> pcm)
+    {
+        lock (gate)
+        {
+            var overflow = Math.Max(0L, (long)count + pcm.Length - samples.Length);
+            droppedSamples += overflow;
+            var dropBuffered = (int)Math.Min(overflow, count);
+            count -= dropBuffered;
+            head = (head + dropBuffered) % samples.Length;
+            if (pcm.Length > samples.Length) pcm = pcm[^samples.Length..];
+            var tail = (head + count) % samples.Length;
+            foreach (var sample in pcm)
+            {
+                samples[tail] = sample / 32768f;
+                if (++tail == samples.Length) tail = 0;
+            }
+            count += pcm.Length;
+            peakCount = Math.Max(peakCount, count);
+        }
+    }
+
     public void Write(ReadOnlySpan<float> pcm)
     {
         lock (gate)

@@ -10,6 +10,7 @@ namespace CouchSubs.Core.Dubbing;
 /// </summary>
 public sealed class SeparatedAudioFrameRouter
 {
+    private readonly AtmosphereSafeStemProcessor envelope = new();
     private long lastFrameId = -1;
     private long accepted;
     private long fallback;
@@ -47,8 +48,35 @@ public sealed class SeparatedAudioFrameRouter
         return ok;
     }
 
+    /// <summary>Single producer. A repeated frame is discarded, a failed separation writes the original once.</summary>
+    public bool WriteFrame(GameAudioBuffer buffer, long id, ReadOnlySpan<float> original,
+        ReadOnlySpan<float> stem, float confidence, int ageMs, bool audible)
+    {
+        if (original.Length == 0 || original.Length % 2 != 0 || original.Length > 96000)
+            return false;
+        if (id < 0 || id <= Interlocked.Read(ref lastFrameId))
+        {
+            Interlocked.Increment(ref rejectedOutOfOrder);
+            return false;
+        }
+        Interlocked.Exchange(ref lastFrameId, id);
+        var scratch = System.Buffers.ArrayPool<float>.Shared.Rent(original.Length);
+        try
+        {
+            var output = scratch.AsSpan(0, original.Length);
+            if (envelope.Process(original, stem, output, confidence, ageMs, audible))
+                Interlocked.Increment(ref accepted);
+            else
+                Interlocked.Increment(ref fallback);
+            buffer.Write(output);
+            return true;
+        }
+        finally { System.Buffers.ArrayPool<float>.Shared.Return(scratch, clearArray: true); }
+    }
+
     public void Reset()
     {
+        envelope.Reset();
         Interlocked.Exchange(ref lastFrameId, -1);
         Interlocked.Exchange(ref accepted, 0);
         Interlocked.Exchange(ref fallback, 0);

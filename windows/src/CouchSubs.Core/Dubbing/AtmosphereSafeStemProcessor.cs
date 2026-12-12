@@ -24,8 +24,7 @@ public sealed class AtmosphereSafeStemProcessor(int sampleRate = 48000)
             throw new ArgumentException("Output length must equal input.", nameof(destination));
         // Gate first with all existing invariants: confidence, age, finite PCM,
         // exact alignment and realistic stem energy.
-        var validated = new float[original.Length];
-        if (!DialogueStemSafetyGate.TryApply(original, stem, validated,
+        if (!DialogueStemSafetyGate.TryApply(original, stem, destination,
             confidence, ageMilliseconds, turkishDubActive))
         {
             original.CopyTo(destination);

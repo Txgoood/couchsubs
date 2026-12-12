@@ -243,7 +243,9 @@ public class DubberTests
     [Fact]
     public async Task RapidCharacterTurnsKeepTheirOrderAndDiscardOverloadBeforePlayback()
     {
-        var synth = new FakeSynth { SampleCount = 19000 };
+        // Keep the opening long enough to expire the prepared turn. Short replies leave
+        // scheduling headroom within the production three-second queue budget.
+        var synth = new FakeSynth { SampleCountForText = text => text.Contains("Başlangıç") ? 19000 : 7200 };
         var audio = new FakeAudio();
         using var server = new SubtitleServer(0);
         await using var dubber = new Dubber(new FakeModel(synth), audio, () => server, () => 8787,

@@ -50,7 +50,8 @@ public sealed class AtmosphereMixEnvelope
         speechRight = Math.Clamp(speechRight, -1f, 1f);
         keepGame = Math.Clamp(float.IsFinite(keepGame) ? keepGame : 1f, 0.35f, 1f);
         speechVolume = Math.Clamp(float.IsFinite(speechVolume) ? speechVolume : 0f, 0f, 1f);
-        var speaking = MathF.Max(MathF.Abs(speechLeft), MathF.Abs(speechRight)) > 0.0001f;
+        var speaking = speechVolume > 0f && MathF.Max(MathF.Abs(speechLeft), MathF.Abs(speechRight)) > 0.0001f;
+        if (speechVolume == 0f) voiceGain = 0f;
         // Downward gain takes ~35ms, release ~180ms to avoid pumping/abrupt ambient loss.
         var target = speaking && mode != AtmosphereMixMode.SafeOriginal ? keepGame : 1f;
         if (mode == AtmosphereMixMode.AdaptiveDialogue && speaking)

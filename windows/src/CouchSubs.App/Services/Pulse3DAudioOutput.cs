@@ -19,9 +19,6 @@ internal sealed class Pulse3DAudioOutput : IGameAudioOutput, ISampleProvider
     private const int Channels = 2;
     private readonly GameAudioBuffer game = new(Rate * Channels / 4); // 250 ms max
     private readonly SeparatedAudioFrameRouter stemRouter = new();
-    // Only processes externally VERIFIED, time-aligned dialogue stem frames.
-    // Standard PS5 PCM always uses the unchanged PushGameAudio path.
-    private readonly AtmosphereSafeStemProcessor atmosphereStem = new();
     private readonly object speechGate = new();
     private float[]? speech;
     private int speechPosition;
@@ -89,6 +86,11 @@ internal sealed class Pulse3DAudioOutput : IGameAudioOutput, ISampleProvider
         if (frames == 0) return;
         var outFrames = (int)Math.Round((double)frames * Rate / sampleRate);
         if (outFrames <= 0 || outFrames > Rate) return;
+        if (sampleRate == Rate && channels == Channels && pcm.Length == outFrames * Channels)
+        {
+            game.WritePcm16(pcm);
+            return;
+        }
         var converted = new float[outFrames * Channels];
         for (var i = 0; i < outFrames; i++)
         {
@@ -118,19 +120,12 @@ internal sealed class Pulse3DAudioOutput : IGameAudioOutput, ISampleProvider
     {
         if (gamePcm is null || gamePcm.Length == 0 || gamePcm.Length % Channels != 0 ||
             gamePcm.Length > Rate * Channels) return;
-        var safe = new float[gamePcm.Length];
-        var trustedStem = dialogueStem is null ? ReadOnlySpan<float>.Empty : dialogueStem;
-        if (stemRouter.Process(frameId, gamePcm, trustedStem, safe,
-                confidence, ageMilliseconds, turkishDubActive))
-        {
-            // Router validates frame order and the established safety gate.
-            // Keep stereo side information and softly ramp dialogue attenuation.
-            atmosphereStem.Process(gamePcm, trustedStem, safe,
-                confidence, ageMilliseconds, turkishDubActive);
-        }
-        else
-            atmosphereStem.Reset();
-        game.Write(safe);
+        bool audible;
+        lock (speechGate)
+            audible = turkishDubActive && speech is { } current && speechPosition < current.Length &&
+                Volatile.Read(ref voicePercent) > 0 &&
+                (AtmosphereMixMode)Volatile.Read(ref atmosphereMode) != AtmosphereMixMode.SafeOriginal;
+        stemRouter.WriteFrame(game, frameId, gamePcm, dialogueStem, confidence, ageMilliseconds, audible);
     }
 
     /// <summary>Yeni Türkçe cümle önceki sesin yerine geçer; arka plan oyun sesi kesilmez.</summary>
@@ -217,7 +212,6 @@ internal sealed class Pulse3DAudioOutput : IGameAudioOutput, ISampleProvider
         Stop();
         game.Clear();
         stemRouter.Reset();
-        atmosphereStem.Reset();
         lock (speechGate) mix.Reset();
     }
 }
