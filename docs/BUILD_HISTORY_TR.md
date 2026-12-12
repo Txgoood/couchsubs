@@ -178,3 +178,7 @@ Referans konuşma, karışım ve ayrılmış sesi karşılaştıran çevrimdış
 ## Build 224 — Windows 0.3.74 ve webOS 0.9.102
 
 PULSE 3D için PCM16 verisi doğrudan halka tampona alınır. Türkçe ses kapalıysa oyun kısılmaz. Ayrılmış stereo kareler için yinelenen yazma ve 90 ms üzeri gecikme kontrolü eklendi. Güvenilir ayrıştırıcı belirlenene kadar canlı kaynak ham oyun sesini kullanır.
+
+## Build 225 — Windows 0.3.75 ve webOS 0.9.103
+
+Elle geri eklenen karakterin silinmiş kaydı temizlenir. Bozuk akustik eşleşmeler, çakışan öneriler ve geçersiz yardımcı sesler içe aktarma öncesinde reddedilir.

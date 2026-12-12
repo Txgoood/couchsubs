@@ -27,3 +27,7 @@ Release derlemesinde 0 uyarı, 0 hata. 250 Shell testi geçti. Sahte PS5 oturumu
 ## 224
 
 975 .NET testi geçti, 4 Windows testi atlandı. İlk koşuda hızlı sıra testi zaman aşımına uğradı. İlk repliğin süresi korundu, diğer test replikleri kısaltıldı ve Shell paketinin 251 testi geçti. PCM16 için 1.000 rastgele yazma ve okuma karşılaştırması yapıldı. Donanım denenmedi.
+
+## 225
+
+258 Shell testi geçti. Altı bozuk yedek ve bir yeniden adlandırma, silme, elle geri ekleme, ses kilidi ve iki oyun arasında geçiş senaryosu eklendi.

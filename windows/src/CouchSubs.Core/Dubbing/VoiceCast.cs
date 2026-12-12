@@ -403,6 +403,8 @@ public sealed class VoiceCast
     public void Assign(DubbingVoice voice, string name)
     {
         var key = SpeakerKey(name);
+        RemovedNames.Remove(key);
+        SuggestedNames.Remove(key);
         Assignments[key] = voice;
         AcousticMatchedVoices.Remove(key);
     }

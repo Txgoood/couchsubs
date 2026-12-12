@@ -99,4 +99,39 @@ public sealed class GameCastLibraryBackupTests
     {
         Assert.Equal(expected, GameTitleDetector.Detect(seen));
     }
+
+    [Theory]
+    [InlineData("\"AcousticMatchedVoices\":null")]
+    [InlineData("\"AcousticMatchedVoices\":[\"UNKNOWN\"]")]
+    [InlineData("\"MaleNpcVoice\":99999")]
+    [InlineData("\"FemaleNpcVoice\":99999")]
+    [InlineData("\"UnknownNpcVoice\":99999")]
+    [InlineData("\"SuggestedNames\":{\"Bob\":1,\"BOB\":2}")]
+    public void RejectsCorruptMetadataBeforeOverwrite(string field)
+    {
+        var current = new DubbingSettings();
+        current.Cast.Assign(DubbingVoice.Male2, "Bob");
+        string json = """{"Schema":1,"Game":"Genel","Cast":{""" + field + "}}";
+        Assert.Throws<InvalidDataException>(() => GameCastLibrary.ImportJson(current, json, true));
+        Assert.Equal(DubbingVoice.Male2, current.Cast.Assignments["BOB"]);
+    }
+
+    [Fact]
+    public void ManualRestoreSurvivesBackupWithoutLeakingIntoAnotherGame()
+    {
+        var current = GameCastLibrary.Switch(new DubbingSettings(), "A");
+        current.Cast.Assign(DubbingVoice.Male2, "Bob");
+        current.Cast.Rename("Bob", "Robert");
+        current.Cast.Remove("Robert");
+        current.Cast.Assign(DubbingVoice.Male3, "Robert");
+        current.Cast.SetVoiceLocked("Robert", true);
+        var json = GameCastLibrary.ExportJson(current, "A");
+        var other = GameCastLibrary.Switch(new DubbingSettings(), "B");
+        other.Cast.Assign(DubbingVoice.Male1, "Robert");
+        var restored = GameCastLibrary.ImportJson(other, json, false);
+        Assert.Equal(DubbingVoice.Male1, restored.Cast.Assignments["ROBERT"]);
+        var a = GameCastLibrary.Switch(restored, "A").Cast;
+        Assert.Equal(DubbingVoice.Male3, a.Assignments[a.SpeakerKey("Bob")]);
+        Assert.True(a.IsVoiceLocked("Bob"));
+    }
 }

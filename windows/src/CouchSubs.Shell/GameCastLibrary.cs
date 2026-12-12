@@ -57,9 +57,16 @@ public static class GameCastLibrary
             throw new InvalidDataException("Desteklenmeyen veya bozuk kütüphane yedeği.");
 
         var cast = backup.Cast;
+        static bool InvalidVoice(DubbingVoice? voice) => voice.HasValue && !Enum.IsDefined(voice.Value);
         if (cast.Assignments is null || cast.Groups is null ||
             cast.SuggestedNames is null || cast.Aliases is null || cast.RemovedNames is null ||
             cast.AddedAt is null || cast.LastSpokenAt is null || cast.LockedVoices is null ||
+            cast.AcousticMatchedVoices is null ||
+            cast.AcousticMatchedVoices.Any(name => !ValidName(name) || !cast.Assignments.ContainsKey(name)) ||
+            InvalidVoice(cast.MaleNpcVoice) || InvalidVoice(cast.FemaleNpcVoice) || InvalidVoice(cast.UnknownNpcVoice) ||
+            cast.SuggestedNames.Keys.Any(name => !ValidName(name)) ||
+            cast.SuggestedNames.Keys.Distinct(StringComparer.OrdinalIgnoreCase).Count() != cast.SuggestedNames.Count ||
+            cast.AddedAt.Keys.Concat(cast.LastSpokenAt.Keys).Any(name => !ValidName(name)) ||
             cast.LockedVoices.Any(name => !ValidName(name) || !cast.Assignments.ContainsKey(name)) ||
             cast.Aliases.Any(pair => !ValidName(pair.Key) || !ValidName(pair.Value) ||
                 cast.Assignments.ContainsKey(pair.Key) ||
