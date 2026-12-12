@@ -31,7 +31,7 @@ public interface ITranslationMemory
 
 public sealed partial class FileTranslationMemory : ITranslationMemory
 {
-    private const int AutomaticLimit = 10_000;
+    private const int AutomaticLimit = 25_000;
     private const int PendingLimit = 512;
     private readonly string path;
     private readonly string? legacyPath;
@@ -97,7 +97,7 @@ public sealed partial class FileTranslationMemory : ITranslationMemory
             if (line.AutomaticallySavedAt is null) { if (countLookup) Interlocked.Increment(ref Counts(scope).Manual); translation = line.Translation; return true; }
         }
         if (!manualOnly && Volatile.Read(ref library).TryGet(scope, source, out translation, countLookup)) return true;
-        if (!manualOnly && found && line is not null) { if (countLookup) Interlocked.Increment(ref Counts(scope).Automatic); translation = line.Translation; return true; }
+        if (!manualOnly && found && line is not null && !IsKnownOcrArtifact(line)) { if (countLookup) Interlocked.Increment(ref Counts(scope).Automatic); translation = line.Translation; return true; }
         translation = "";
         return false;
     }
@@ -136,8 +136,19 @@ public sealed partial class FileTranslationMemory : ITranslationMemory
         return true;
     });
 
+    // Exact observed corrupt menu labels, not a fuzzy dictionary. Preserve legitimate numbers.
+    private static bool IsKnownOcrArtifact(TranslationMemoryLine line) =>
+        string.Equals(line.Scope.SourceLanguage, "en", StringComparison.OrdinalIgnoreCase) &&
+        (line.Source.Trim().ToUpperInvariant() is "20 VIEW" or "CADD MARKER" ||
+         line.Source.Contains("Kupa kazan", StringComparison.OrdinalIgnoreCase));
+
     public void Record(TranslationMemoryLine line)
     {
+        if (IsKnownOcrArtifact(line))
+        {
+            LiveDiagnostics.Record("memory.rejected", source: "known_ocr_artifact");
+            return;
+        }
         if (!line.Source.Any(char.IsLetter) || !line.Translation.Any(char.IsLetter) ||
             TextMatch.Normalize(line.Source) == TextMatch.Normalize(line.Translation) ||
             line.Source.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Any(word => OcrNoise.Score(word) < 0))

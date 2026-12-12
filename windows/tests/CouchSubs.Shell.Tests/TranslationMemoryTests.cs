@@ -13,6 +13,21 @@ public sealed class TranslationMemoryTests : IDisposable
     private static readonly TranslationMemoryScope Gta = new("GTA VI", "en", "tr");
 
     [Fact]
+    public async Task KnownCorruptMenuLabelsAreNotAutomaticallyLearnedButManualEditsRemain()
+    {
+        var memory = new FileTranslationMemory(FilePath);
+        memory.Record(new(Gta, "20 VIEW", "Yanlış görünüm"));
+        memory.Record(new(Gta, "CADD MARKER", "Yanlış işaret"));
+        memory.Record(new(Gta, "2D VIEW", "İki boyutlu görünüm"));
+        await memory.FlushAsync();
+        Assert.Single(memory.Saved(Gta));
+        Assert.False(memory.TryGet(Gta, "20 VIEW", out _));
+        await memory.SaveAsync(new(Gta, "20 VIEW", "Elle düzeltildi"));
+        Assert.True(memory.TryGet(Gta, "20 VIEW", out var corrected));
+        Assert.Equal("Elle düzeltildi", corrected);
+    }
+
+    [Fact]
     public async Task SourceCountersSeparateManualAutomaticExcludedAndFallbackByGame()
     {
         var memory = new FileTranslationMemory(FilePath);

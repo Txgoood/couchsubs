@@ -14,6 +14,8 @@ public static partial class GameEnglish
     private static readonly (Regex Pattern, string Plain)[] Phrases =
     [
         (Phrase("friendlies"), "allies"),
+        (Phrase("actively looking for you"), "actively searching for you"),
+        (Phrase("get her off our ass"), "make her leave us alone"),
         (Phrase("(?:I've|I) got your six"), "I've got your back"),
         (Phrase("check your six"), "watch behind you"),
         (Phrase("heads up"), "watch out"),

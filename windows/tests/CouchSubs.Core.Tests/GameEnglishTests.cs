@@ -8,6 +8,8 @@ namespace CouchSubs.Core.Tests;
 public class GameEnglishTests
 {
     [Theory]
+    [InlineData("Police are actively looking for you.", "Police are actively searching for you.")]
+    [InlineData("Get her off our ass.", "Make her leave us alone.")]
     [InlineData("Could you do me a solid and pick up the car?", "Could you do me a favor and pick up the car?")]
     [InlineData("We need him alive.", "We must keep him alive.")]
     [InlineData("Do not let the money go to your head.", "Do not let the money make you arrogant.")]
@@ -29,5 +31,6 @@ public class GameEnglishTests
     [InlineData("The friendliest town in the north.")]
     [InlineData("Six of them, behind the gate.")]
     [InlineData("Stand down!")]
+    [InlineData("I took a shot of the skyline.")]
     public void OtherTextIsUnchanged(string source) => Assert.Equal(source, GameEnglish.Plain(source));
 }
