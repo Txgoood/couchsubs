@@ -43,4 +43,32 @@ public sealed class OriginalEmotionDeliveryTests
         Assert.Equal(0f, output.Samples[0]);
         Assert.Equal(0f, output.Samples[^1]);
     }
+    [Fact]
+    public void HigherConfidenceProducesStrongerEnvelopeWithoutChangingTag()
+    {
+        var low = OriginalEmotionDelivery.Resolve(Line, Result("angry") with { Score = .75f }, 1200)!.Value;
+        var high = OriginalEmotionDelivery.Resolve(Line, Result("angry") with { Score = .99f }, 1200)!.Value;
+        Assert.Equal(low.Tag, high.Tag);
+        Assert.True(high.Gain > low.Gain);
+        Assert.True(high.Dynamics > low.Dynamics);
+    }
+    [Fact]
+    public void BoostPreservesPeakDifferencesAndRemovesInvalidSamples()
+    {
+        var input = new SpeechAudio([.85f, .95f, float.NaN, float.PositiveInfinity, -.95f], 24000);
+        var output = OriginalEmotionDelivery.ApplyEnvelope(input, new OriginalDelivery(SpeechEmotion.Angry, 1.1f, 1.22f));
+        Assert.True(output.Samples[0] > .85f);
+        Assert.True(output.Samples[1] > output.Samples[0]);
+        Assert.True(output.Samples[1] < 1f);
+        Assert.Equal(0f, output.Samples[2]);
+        Assert.Equal(0f, output.Samples[3]);
+        Assert.Equal(-output.Samples[1], output.Samples[4]);
+    }
+    [Fact]
+    public void NeutralDeliveryPreservesOriginalAudio()
+    {
+        var input = new SpeechAudio([.2f, -.5f], 24000);
+        var style = OriginalEmotionDelivery.Resolve(Line, Result("neutral"), 1200)!.Value;
+        Assert.Same(input, OriginalEmotionDelivery.ApplyEnvelope(input, style));
+    }
 }
