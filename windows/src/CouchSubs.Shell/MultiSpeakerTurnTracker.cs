@@ -11,6 +11,7 @@ namespace CouchSubs.Shell;
 public sealed class MultiSpeakerTurnTracker
 {
     private readonly Dictionary<string, long> seen = new(StringComparer.OrdinalIgnoreCase);
+    private SpeakerIdentityResult? previousInference;
     private string? accepted;
     private string? pending;
     private int confirmations;
@@ -35,12 +36,17 @@ public sealed class MultiSpeakerTurnTracker
         if (lastObservationMs == monotonicMs)
             return new(null, TurnEvidence.Uncertain);
 
+        // The detector returns the same immutable object until a new inference arrives.
+        // Reading it on a later subtitle cannot confirm a pending transition.
+        if (latest is not null && ReferenceEquals(previousInference, latest) && pending is not null)
+            return new(null, TurnEvidence.Uncertain);
+        previousInference = latest;
         var oldObservation = lastObservationMs;
         lastObservationMs = monotonicMs;
         if (latest is not
             { Name: { Length: > 0 and <= 64 } name,
               Source: SpeakerIdentitySource.VoiceEmbedding,
-              Confidence: >= 0.90f } ||
+              Confidence: >= 0.90f and <= 1f } ||
             string.IsNullOrWhiteSpace(name))
         {
             pending = null;
@@ -98,9 +104,15 @@ public sealed class MultiSpeakerTurnTracker
         return new(name, TurnEvidence.SingleSpeakerCandidate);
     }
 
+    // One acoustic observation cannot attribute multiple turns in a subtitle block.
+    public static string? ForBatch(string? candidate, IReadOnlyList<SpokenLine> lines) =>
+        lines.Count == 1 && string.IsNullOrWhiteSpace(lines[0].Speaker) &&
+        candidate is { Length: <= 64 } && !string.IsNullOrWhiteSpace(candidate) ? candidate : null;
+
     public void Reset()
     {
         seen.Clear();
+        previousInference = null;
         accepted = null;
         pending = null;
         confirmations = 0;

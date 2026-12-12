@@ -182,3 +182,7 @@ PULSE 3D için PCM16 verisi doğrudan halka tampona alınır. Türkçe ses kapal
 ## Build 225 — Windows 0.3.75 ve webOS 0.9.103
 
 Elle geri eklenen karakterin silinmiş kaydı temizlenir. Bozuk akustik eşleşmeler, çakışan öneriler ve geçersiz yardımcı sesler içe aktarma öncesinde reddedilir.
+
+## Build 226 — Windows 0.3.76 ve webOS 0.9.104
+
+Önbellekteki aynı çıkarım iki kanıt sayılmaz. Tek ses tahmini birden çok konuşma sırasına atanmaz. Açık etiketler korunur.

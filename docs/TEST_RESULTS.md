@@ -31,3 +31,7 @@ Release derlemesinde 0 uyarı, 0 hata. 250 Shell testi geçti. Sahte PS5 oturumu
 ## 225
 
 258 Shell testi geçti. Altı bozuk yedek ve bir yeniden adlandırma, silme, elle geri ekleme, ses kilidi ve iki oyun arasında geçiş senaryosu eklendi.
+
+## 226
+
+260 Shell testi geçti. Aynı gözlemin yeniden okunması, imkânsız güven değerleri ve karışık konuşmacı blokları sınandı. Gerçek üst üste konuşma ayrıştırması yapılmadı.

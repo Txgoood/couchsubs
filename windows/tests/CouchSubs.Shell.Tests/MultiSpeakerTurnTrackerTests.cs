@@ -53,4 +53,27 @@ public sealed class MultiSpeakerTurnTrackerTests
         tracker.Reset();
         Assert.Equal(0, tracker.KnownSpeakers);
     }
+
+    [Fact]
+    public void CachedInferenceCannotConfirmAChange()
+    {
+        var tracker = new MultiSpeakerTurnTracker();
+        tracker.Evaluate(Voice("A"), 100);
+        var b = Voice("B");
+        Assert.Null(tracker.Evaluate(b, 3000).Speaker);
+        Assert.Null(tracker.Evaluate(b, 3300).Speaker);
+        Assert.Equal("B", tracker.Evaluate(Voice("B"), 3500).Speaker);
+    }
+
+    [Fact]
+    public void OneInferenceDoesNotLabelAnEntireExchange()
+    {
+        SpokenLine first = new("Hello", "Merhaba");
+        SpokenLine reply = new("Hi", "Selam", NewTurn: true);
+        Assert.Null(MultiSpeakerTurnTracker.ForBatch("A", [first, reply]));
+        Assert.Null(MultiSpeakerTurnTracker.ForBatch("A", [reply with { Speaker = "B" }]));
+        Assert.Equal("A", MultiSpeakerTurnTracker.ForBatch("A", [first]));
+        Assert.Null(new MultiSpeakerTurnTracker().Evaluate(Voice("A", 1.1f), 120).Speaker);
+        Assert.Null(new SpeakerTurnGuard().Evaluate(Voice("A", float.PositiveInfinity), 120).Speaker);
+    }
 }

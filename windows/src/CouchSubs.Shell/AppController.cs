@@ -2618,7 +2618,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
                 candidate = decision.Speaker;
             }
             else if (recent is
-                { Name: not null, Source: SpeakerIdentitySource.VoiceEmbedding, Confidence: >= 0.83f })
+                { Name: not null, Source: SpeakerIdentitySource.VoiceEmbedding, Confidence: >= 0.83f and <= 1f })
                 candidate = recent.Name;
         }
 
@@ -2631,6 +2631,8 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
                 string.Equals(candidate, recent.Name, StringComparison.OrdinalIgnoreCase)
                     ? catalog.ResolveGtaSpeechSpeaker(candidate, allowOcrCorrection: false) : null;
         }
+
+        candidate = MultiSpeakerTurnTracker.ForBatch(candidate, lines);
 
         if (candidate is not null && recent is { FromReferenceBank: true } reference &&
             lines.Any(line => string.IsNullOrWhiteSpace(line.Speaker)))

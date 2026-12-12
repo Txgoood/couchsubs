@@ -24,8 +24,8 @@ public sealed class SpeakerTurnGuard
     public SpeakerTurnDecision Evaluate(SpeakerIdentityResult? latest, long monotonicMs)
     {
         if (latest is not
-            { Name: { Length: > 0 } name,
-              Source: SpeakerIdentitySource.VoiceEmbedding, Confidence: >= 0.83f })
+            { Name: { Length: > 0 and <= 64 } name,
+              Source: SpeakerIdentitySource.VoiceEmbedding, Confidence: >= 0.83f and <= 1f } || string.IsNullOrWhiteSpace(name))
         {
             abstentions++;
             return new(null, TurnEvidence.Uncertain);
