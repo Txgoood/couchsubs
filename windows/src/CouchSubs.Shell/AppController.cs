@@ -108,8 +108,13 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
     private readonly MultiSpeakerTurnTracker multiSpeakerTracker = new();
     private bool manualGamePinned;
     private CancellationTokenSource? gameProbeCancellation;
-    private int pulseChannels = 2;
-    private int pulseSampleRate = 48000;
+    private sealed record AudioAnalysis(bool Acoustic, bool Neural, bool Speaker)
+    {
+        public static readonly AudioAnalysis Off = new(false, false, false);
+    }
+
+    private volatile AudioAnalysis ps5Analysis = AudioAnalysis.Off;
+    private bool ps5AudioAvailable;
     private string? updateVersion;
     private bool updating;
     private double updateProgress;
@@ -1127,34 +1132,21 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
             // disconnecting Remote Play to enable speech again.
             TryStartHeadsetAudio();
 
-            bool acousticMode = settings.Dubbing.Enabled && settings.Dubbing.EmotionMode == DubbingEmotionMode.Acoustic;
-            // Safe model registry v1: Automatic/explicit Silero use the existing
-            // verified model. TextOnly disables neural capture and returns to the
-            // pre-existing text/acoustic dubbing without changing the game soundtrack.
-            bool speechModelEnabled = settings.Dubbing.SpeechDetection != SpeechDetectionEngine.TextOnly
-                && services.NeuralSpeech is not null;
-            bool autoSpeaker = settings.Dubbing.Enabled && settings.Dubbing.AutoSpeakerTracking
-                && services.SpeakerDetector?.BuiltInAvailable == true && speechModelEnabled;
-            bool neuralMode = settings.Dubbing.Enabled &&
-                (settings.Dubbing.EmotionMode == DubbingEmotionMode.Neural || autoSpeaker)
-                && speechModelEnabled;
-            if (neuralMode) services.NeuralSpeech?.Start();
-            if (autoSpeaker)
-            {
-                services.SpeakerDetector?.ConfigureExternalSource(false);
-                services.SpeakerDetector?.ConfigureGame(settings.Dubbing.ActiveGame);
-                services.SpeakerDetector?.Start();
-            }
+            // Prepare the selected audio features, but start inference only while dubbing is enabled.
+            var requested = RequestedAnalysis();
             bool captureAudio = Ps5DubbingTogglePolicy.RequiresAudioCapture(
                 settings.Dubbing.Output == DubbingOutput.Headset,
-                pulseAudioActive, acousticMode, neuralMode);
+                pulseAudioActive, requested.Acoustic, requested.Neural);
             gameProsody.Clear();
             speakerTurnGuard.Reset();
             multiSpeakerTracker.Reset();
             if (captureAudio && pulseAudioActive) TryStartInworldDiagnosticTap();
             var stream = captureAudio ? services.MakeAudioStream(console, accountId) : services.MakeStream(console, accountId);
-            if (captureAudio && stream is StreamSession audioStream)
+            ps5AudioAvailable = captureAudio && stream is IGameAudioStream;
+            if (captureAudio && stream is IGameAudioStream audioStream)
             {
+                RefreshPs5Analysis();
+                int pulseChannels = 2, pulseSampleRate = 48000;
                 audioStream.GameAudioFormatReceived += (channels, rate) =>
                 {
                     Volatile.Write(ref pulseChannels, channels);
@@ -1162,11 +1154,13 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
                 };
                 audioStream.GameAudioReceived += pcm =>
                 {
+                    if (!IsCurrentSession(generation)) return;
+                    var analysis = ps5Analysis;
                     var channels = Volatile.Read(ref pulseChannels);
                     var rate = Volatile.Read(ref pulseSampleRate);
-                    if (acousticMode) gameProsody.Push(pcm, channels, rate);
-                    if (neuralMode) services.NeuralSpeech?.Push(pcm, channels, rate);
-                    if (autoSpeaker) services.SpeakerDetector?.Push(pcm, channels, rate,
+                    if (analysis.Acoustic) gameProsody.Push(pcm, channels, rate);
+                    if (analysis.Neural) services.NeuralSpeech?.Push(pcm, channels, rate);
+                    if (analysis.Speaker) services.SpeakerDetector?.Push(pcm, channels, rate,
                         services.NeuralSpeech?.RecentSpeech == true);
                     // Diagnostic side-channel only: original PS5 PCM ALWAYS
                     // goes directly to the existing PULSE 3D mixer, unchanged.
@@ -1412,6 +1406,8 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
             PcSubtitleClear?.Invoke();
             PcWorldTextClear?.Invoke();
         });
+        ps5AudioAvailable = false;
+        ps5Analysis = AudioAnalysis.Off;
         session?.Stop();
         session?.Dispose();
         session = null;
@@ -2713,9 +2709,50 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
         }
     }
 
+    private AudioAnalysis RequestedAnalysis()
+    {
+        var options = settings.Dubbing;
+        var vad = options.SpeechDetection != SpeechDetectionEngine.TextOnly && services.NeuralSpeech is not null;
+        var speaker = vad && options.AutoSpeakerTracking && services.SpeakerDetector?.BuiltInAvailable == true;
+        return new(options.EmotionMode == DubbingEmotionMode.Acoustic,
+            vad && (speaker || options.EmotionMode == DubbingEmotionMode.Neural), speaker);
+    }
+
+    private void RefreshPs5Analysis()
+    {
+        var next = settings.Dubbing.Enabled ? RequestedAnalysis() : AudioAnalysis.Off;
+        if (!ps5AudioAvailable && next != AudioAnalysis.Off)
+        {
+            DubbingError = "Seçilen analiz için PS5 ses akışı gerekiyor. Çeviriyi durdurup yeniden başlatın.";
+            return;
+        }
+        var old = ps5Analysis;
+        if (next == old) return;
+        ps5Analysis = AudioAnalysis.Off;
+        if (old.Speaker && !next.Speaker) services.SpeakerDetector?.Stop();
+        if (old.Neural && !next.Neural) services.NeuralSpeech?.Stop();
+        if (next.Neural && !old.Neural) services.NeuralSpeech?.Start();
+        if (next.Speaker && !old.Speaker)
+        {
+            services.SpeakerDetector?.ConfigureExternalSource(false);
+            services.SpeakerDetector?.ConfigureGame(settings.Dubbing.ActiveGame);
+            services.SpeakerDetector?.Start();
+        }
+        gameProsody.Clear();
+        speakerTurnGuard.Reset();
+        multiSpeakerTracker.Reset();
+        ps5Analysis = next;
+    }
+
     private void DubbingSettingsChanged(DubbingSettings old)
     {
         var now = settings.Dubbing;
+        if (!IsPcMode && isRunning && (now.Enabled != old.Enabled || now.AutoSpeakerTracking != old.AutoSpeakerTracking ||
+            now.SpeechDetection != old.SpeechDetection || now.EmotionMode != old.EmotionMode))
+        {
+            DubbingError = null;
+            RefreshPs5Analysis();
+        }
         if (IsPcMode && (now.Enabled != old.Enabled || now.AutoSpeakerTracking != old.AutoSpeakerTracking ||
                          now.SpeechDetection != old.SpeechDetection))
             RefreshPxPlayAudio();
@@ -2745,7 +2782,6 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
                 TryStartHeadsetAudio();
             if (isRunning && DubbingInstalled)
             {
-                DubbingError = null;
                 // Reuse the existing model instead of spawning a second
                 // pocket-tts process on every checkbox toggle.
                 (dubber ?? MakeDubber())?.Prepare();
@@ -2776,17 +2812,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
             dubber.SmartTiming = now.SmartTiming;
         if (now.MultiSpeakerSafety != old.MultiSpeakerSafety)
             multiSpeakerTracker.Reset();
-        if (!IsPcMode && (now.AutoSpeakerTracking != old.AutoSpeakerTracking ||
-             now.SpeechDetection != old.SpeechDetection) && isRunning)
-            DubbingError = "Konuşma algılama ayarı değişti. Çeviriyi durdurup yeniden başlatın.";
-        if (now.EmotionMode != old.EmotionMode)
-        {
-            dubber.EmotionMode = now.EmotionMode;
-            if (isRunning && settings.Source == GameSource.Ps5 &&
-                (now.EmotionMode is DubbingEmotionMode.Acoustic or DubbingEmotionMode.Neural ||
-                 old.EmotionMode is DubbingEmotionMode.Acoustic or DubbingEmotionMode.Neural))
-                DubbingError = "Ses destekli modu değiştirdiniz. PS5 ses yakalamayı yenilemek için Çeviriyi Durdur ve Başlat yapın.";
-        }
+        if (now.EmotionMode != old.EmotionMode) dubber.EmotionMode = now.EmotionMode;
         if (now.Output != old.Output)
         {
             StopDubber(); // Ses cihazı değiştiğinde eski çıkışa konuşma gönderilmesin.

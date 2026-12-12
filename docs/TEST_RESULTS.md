@@ -7,3 +7,7 @@ Linux üzerinde .NET 10 Release derlemesi 0 hata, 0 uyarı. Yeni SpeechRecoveryT
 ## Build 219
 
 Önceki sürümde dört yeni senaryo başarısız oldu. Düzeltme sonrası Release derlemesinde 0 uyarı ve 0 hata. 966 .NET testi başarılı, 4 yerel Windows testi atlandı. İki çevirici için 10.000 sentetik metin, manuel düzeltme ve silme, geçersiz kayıt ve yedekten kurtarma denendi. DeepL deneyi yerel sahte yanıt kullanır.
+
+## Build 220
+
+Release derlemesinde 0 uyarı, 0 hata. 250 Shell testi geçti. Sahte PS5 oturumunda TV ve kulaklık için ayrı ayrı 100 açma kapama döngüsü, metin modu, yeniden başlatma ve eski oturumdan gelen PCM test edildi. Fiziksel cihaz testi bekliyor.

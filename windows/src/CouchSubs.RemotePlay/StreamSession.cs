@@ -71,9 +71,15 @@ internal sealed class SerialQueue : IDisposable
     public void Dispose() => channel.Writer.TryComplete();
 }
 
+public interface IGameAudioStream : IStreamSession
+{
+    event Action<short[]>? GameAudioReceived;
+    event Action<int, int>? GameAudioFormatReceived;
+}
+
 /// <summary>PS5'e (ikinci hesapla) Remote Play bağlantısı kurar ve görüntüyü kare kare verir.
 /// Ses varsayılan olarak kapalıdır; isteğe bağlı PCM yakalama modu vardır. Kol girdisi gönderilmez.</summary>
-public sealed class StreamSession : IStreamSession
+public sealed class StreamSession : IGameAudioStream
 {
     /// <summary>Saniyede en çok bu kadar kare BGRA'ya çevrilir (Mac'teki gibi).</summary>
     internal const int MaxFps = 20;

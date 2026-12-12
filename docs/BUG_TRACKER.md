@@ -7,6 +7,6 @@
 | Uzun oturumda konuşmacı kaybı | 219 yerel regresyon testleri geçti |
 | Manuel düzeltmelerin çakışması | 219 yerel regresyon testleri geçti |
 | Bozuk kütüphane açılışı | 219 yerel regresyon testleri geçti |
-| Sonradan açılan PS5 analiz akışı | Açık, 220 |
+| Sonradan açılan PS5 analiz akışı | 220 simülasyon testleri geçti |
 | TV repliklerinin erken kesilmesi | Açık, 222 |
 | Başka depoya yönlenen güncellemeler | Açık, 235 |

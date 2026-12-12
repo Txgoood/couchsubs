@@ -32,8 +32,15 @@ internal sealed class FakeSleep : ISleepGuard
     public void End() => Active = false;
 }
 
-internal sealed class FakeStream : IStreamSession
+internal sealed class FakeStream : IGameAudioStream
 {
+    public event Action<short[]>? GameAudioReceived;
+    public event Action<int, int>? GameAudioFormatReceived;
+    public void EmitAudio()
+    {
+        GameAudioFormatReceived?.Invoke(2, 48000);
+        GameAudioReceived?.Invoke([1, 1]);
+    }
     public event Action<Frame>? FrameReceived;
     public event Action<SessionState>? StateChanged;
     public event Action<RegisteredConsole>? ConsoleMoved;
@@ -134,8 +141,9 @@ internal sealed class FakePxPlayInference : IAutomaticSpeakerDetector, INeuralSp
     public SpeakerIdentityResult Latest => new(null, SpeakerIdentitySource.Uncertain, 0);
     public bool Ready => true;
     public bool RecentSpeech => true;
-    public void Start() { }
-    public void Stop() { }
+    public int Starts, Stops;
+    public void Start() => Starts++;
+    public void Stop() => Stops++;
     public void Push(short[] pcm, int channels, int rate) { }
     public void Push(short[] pcm, int channels, int rate, bool speechConfirmed) =>
         Interlocked.Increment(ref Packets);
@@ -698,6 +706,52 @@ public class AppControllerRunTests
         store.Save(StoreKeys.TvKey, "tv-key");
         var sleep = new FakeSleep();
         return (new AppController(services, store, new MemorySettings(), sleep, Localizer.ForLanguage("en"), post ?? (action => action())), services, sleep);
+    }
+
+    [Theory]
+    [InlineData(DubbingOutput.Headset)]
+    [InlineData(DubbingOutput.Tv)]
+    public async Task Ps5AnalysisFollowsTogglesAndIgnoresOldSessions(DubbingOutput output)
+    {
+        var inference = new FakePxPlayInference();
+        var (controller, services, _) = Ready(new FakeServices { NeuralSpeech = inference, SpeakerDetector = inference });
+        using var cleanup = controller;
+        void Toggle(bool enabled, SpeechDetectionEngine mode = SpeechDetectionEngine.Automatic) =>
+            controller.Settings = controller.Settings with
+            {
+                Dubbing = controller.Settings.Dubbing with
+                {
+                    Output = output, Enabled = enabled, AutoSpeakerTracking = true, SpeechDetection = mode
+                }
+            };
+        Toggle(false);
+        await controller.StartAsync();
+        var stream = Assert.Single(services.Streams);
+        stream.EmitAudio();
+        Assert.Equal(0, inference.Starts);
+        for (int i = 0; i < 100; i++)
+        {
+            Toggle(true);
+            stream.EmitAudio();
+            Toggle(false);
+            stream.EmitAudio();
+        }
+        Assert.Equal(100, inference.Packets);
+        Assert.Equal(200, inference.Starts);
+        Assert.Equal(inference.Starts, inference.Stops);
+        Toggle(true, SpeechDetectionEngine.TextOnly);
+        stream.EmitAudio();
+        Assert.Equal(100, inference.Packets);
+        Toggle(true);
+        stream.EmitAudio();
+        Assert.Equal(101, inference.Packets);
+        Assert.Single(services.Streams);
+        controller.Stop();
+        await controller.StartAsync();
+        stream.EmitAudio();
+        Assert.Equal(101, inference.Packets);
+        services.Streams[1].EmitAudio();
+        Assert.Equal(102, inference.Packets);
     }
 
     [Fact]

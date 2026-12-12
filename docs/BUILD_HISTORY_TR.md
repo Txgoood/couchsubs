@@ -158,3 +158,7 @@ WAV girdi doğrulaması, iptalden bağımsız TTS hazırlığı, sağlık kontro
 ## Build 219 — Windows 0.3.69 ve webOS 0.9.97
 
 Konuşmacı ve çeviri aynı önbellek girdisinde saklanır. Son kullanılan girdiler korunur. Eşdeğer manuel kayıtlarda son düzenleme geçerlidir. Çeviri hafızasının önceki geçerli sürümü .bak olarak tutulur. Bozuk dosya yedekten kurtarıldıktan sonraki ilk yazmada ayrı saklanır.
+
+## Build 220 — Windows 0.3.70 ve webOS 0.9.98
+
+PS5 oturumu, seçili analiz özellikleri için ses akışını hazır tutar. Dublaj kapatıldığında konuşmacı ve konuşma analizi durur. Cihaz değişiminde ses akışı yoksa yeniden bağlantı uyarısı gösterilir.
