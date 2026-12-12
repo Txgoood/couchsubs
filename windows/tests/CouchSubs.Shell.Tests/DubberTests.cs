@@ -358,6 +358,29 @@ public class DubberTests
     }
 
     [Fact]
+    public async Task ExpiredPreparedSuccessorDoesNotDropAnOtherwisePlayablePcTurn()
+    {
+        var synth = new FakeSynth { SampleCount = 19000 };
+        var audio = new FakeAudio();
+        using var server = new SubtitleServer(0);
+        await using var dubber = new Dubber(new FakeModel(synth), audio, () => server, () => 8787,
+            action => action()) { Output = DubbingOutput.Computer, FinishCurrentLine = true };
+        var started = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        dubber.PlaybackStarted += line => started.Enqueue(line.English);
+        var now = Environment.TickCount64;
+        dubber.Speak([
+            new("Keep going.", "Devam et.", "Jason") { EstimatedSourceEndMs = now + 515 },
+            new("Expired.", "Süresi geçti.", "Lucia", NewTurn: true) { PlayBeforeMs = now - 1 }
+        ]);
+        await WaitUntil(() => audio.Played == 1);
+
+        Assert.Equal(["Keep going."], started);
+        Assert.Equal(1, dubber.LateLines);
+        Assert.Equal(0, audio.Stopped);
+        Assert.Single(synth.Calls);
+    }
+
+    [Fact]
     public async Task PcSkipsUnfittableAudioBeforePlaybackAndContinuesWithTheNextTurn()
     {
         var synth = new FakeSynth { SampleCountForText = text => text.Contains("bekleme") ? 72000 : 6000 };

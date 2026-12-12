@@ -543,6 +543,21 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
         return Math.Clamp(durationMs / Math.Max(1, budget), 1, LiveDialogueFit.MaximumPlaybackRate);
     }
 
+    // Called under gate. Expired or failed preparation is not a following turn:
+    // it must not shorten the current line or take away its existing estimate grace.
+    private long? FollowingPcDeadline(long now)
+    {
+        if (preparedDuringPlayback is { } prepared && prepared.Deadline >= now &&
+            (!prepared.Task.IsCompleted || prepared.Task.IsCompletedSuccessfully && prepared.Task.Result is not null))
+            return prepared.Deadline;
+        foreach (var pending in queue)
+        {
+            var deadline = PcDeadline(pending.Line, pending.SubmittedMs);
+            if (deadline >= now) return deadline;
+        }
+        return null;
+    }
+
     // Called with gate held, so the deadline belongs to the exact turn being dequeued.
     private void PrepareNext(int number)
     {
@@ -638,7 +653,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                 {
                     var now = Environment.TickCount64;
                     bool nextTurnKnown;
-                    lock (gate) nextTurnKnown = queue.Count > 0 || preparedDuringPlayback is not null;
+                    lock (gate) nextTurnKnown = FollowingPcDeadline(now) is not null;
                     if (LiveDialogueFit.ShouldRetry(result.Duration * 1000, sourceEnd,
                             PcDeadline(line, submittedMs), now, nextTurnKnown, timer.ElapsedMilliseconds) &&
                         LiveDialogueFit.ShorterTurkish(line.Turkish) is { } shorter)
@@ -708,14 +723,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
             lock (gate)
             {
                 if (number != generation) return;
-                long? followingBudget = null;
-                if (preparedDuringPlayback is { } prepared && prepared.Deadline >= now &&
-                    (!prepared.Task.IsCompleted || prepared.Task.IsCompletedSuccessfully && prepared.Task.Result is not null))
-                    followingBudget = prepared.Deadline;
-                if (followingBudget is null && queue.FirstOrDefault(pending =>
-                        IsQueuedLineCurrent(pending.Line, pending.SubmittedMs, pending.CanStart)) is { } queued)
-                    followingBudget = PcDeadline(queued.Line, queued.SubmittedMs);
-                nextBudget = LiveDialogueFit.PlaybackBudget(ready.Line.EstimatedSourceEndMs, followingBudget, now);
+                nextBudget = LiveDialogueFit.PlaybackBudget(ready.Line.EstimatedSourceEndMs, FollowingPcDeadline(now), now);
             }
             var rate = PcPlaybackRate(speech.Duration * 1000, nextBudget);
             if (rate > 1)
@@ -738,16 +746,16 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                 if (pcDialogue) RecordPcDrop(ready.Line, now - ready.SubmittedMs, "expired_before_playback");
                 return;
             }
+            var followingTurnKnown = pcDialogue && FollowingPcDeadline(now) is not null;
             if (pcDialogue && ready.Line.EstimatedSourceEndMs is { } sourceEnd &&
-                !LiveDialogueFit.FitsWithEstimateGrace(milliseconds, sourceEnd, now,
-                    preparedDuringPlayback is not null || queue.Count > 0))
+                !LiveDialogueFit.FitsWithEstimateGrace(milliseconds, sourceEnd, now, followingTurnKnown))
             {
                 // The original translation remains available as subtitles. Do not start
                 // audio that would already be out of sync, and never cut a playing turn.
                 Interlocked.Increment(ref lateLines);
                 LiveDiagnostics.Record("dubbing.pc_fit_deficit",
                     milliseconds + LiveDialogueFit.OutputReserveMs + now - sourceEnd,
-                    source: preparedDuringPlayback is not null || queue.Count > 0 ? "following_turn" : "isolated_turn",
+                    source: followingTurnKnown ? "following_turn" : "isolated_turn",
                     line: ready.Line.DiagnosticId ?? LiveDiagnostics.LineKey(ready.Line.Turkish));
                 RecordPcDrop(ready.Line, now - ready.SubmittedMs, "does_not_fit_estimate");
                 return;
