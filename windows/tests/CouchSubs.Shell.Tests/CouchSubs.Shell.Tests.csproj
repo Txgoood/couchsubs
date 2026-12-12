@@ -25,6 +25,7 @@
     <!-- Compile the actual app neural VAD implementation in tests, not a mocked copy. -->
     <Compile Include="..\..\src\CouchSubs.App\Services\SileroVadService.cs" Link="SileroVadService.cs" />
     <Compile Include="..\..\src\CouchSubs.App\Services\SherpaSpeakerService.cs" Link="SherpaSpeakerService.cs" />
+    <Compile Include="..\..\src\CouchSubs.App\Services\LocalLiveDiagnostics.cs" Link="LocalLiveDiagnostics.cs" />
   </ItemGroup>
 
 </Project>
