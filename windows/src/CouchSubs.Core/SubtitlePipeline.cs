@@ -8,6 +8,9 @@ namespace CouchSubs.Core;
 public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator translator, ISubtitleSender sender, ReadScheduler? scheduler = null)
 {
     private readonly object gate = new();
+    private readonly DialogueContext dialogueContext = new();
+    public bool UseEnglishDialogueContext { get; init; }
+    public event Action<string, string, bool>? PairShownWithContext;
     /// <summary>Varsayılanı her kareyi okur; uygulama gereksiz okumaları atlayan planı verir.</summary>
     private readonly ReadScheduler schedule = scheduler ?? ReadScheduler.Always();
     /// <summary>Kareler saniyede ~20 kez okunur; yaklaşık 0,3 sn boş kalan bölge altyazının kalktığı anlamına gelir.</summary>
@@ -230,7 +233,9 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
                     // Çevirmen burada, istek sırasıyla çağrılır (ayrı görevle başlatılsa sıra karışabilirdi).
                     // Çeviri hemen bittiyse kendini zaten listeden çıkarmıştır; yeniden eklenmez.
                     var box = reading.Box?.PlacedIn(area).CenteredOnScreen();
-                    var task = TranslateAndForget(action.Text!, box, number, current, requestSpeech, tokenSource);
+                    var source = action.Text!;
+                    var input = UseEnglishDialogueContext && requestSpeech ? dialogueContext.Observe(source, now) : source;
+                    var task = TranslateAndForget(source, input, box, number, current, requestSpeech, tokenSource);
                     if (!task.IsCompleted) translations[number] = task;
                     break;
             }
@@ -258,11 +263,11 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
         _ => ReadingTime(text)
     };
 
-    private async Task TranslateAndForget(string source, TextBox? box, int number, int current, bool speechEligible,
+    private async Task TranslateAndForget(string source, string input, TextBox? box, int number, int current, bool speechEligible,
         CancellationTokenSource tokenSource)
     {
         string? translated = null;
-        try { translated = await Translate(source, box, number, current, speechEligible, tokenSource.Token); }
+        try { translated = await Translate(source, input, box, number, current, speechEligible, tokenSource.Token); }
         finally
         {
             lock (gate)
@@ -303,14 +308,16 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
         }
     }
 
-    private async Task<string?> Translate(string source, TextBox? box, int number, int current, bool speechEligible,
+    private async Task<string?> Translate(string source, string input, TextBox? box, int number, int current, bool speechEligible,
         CancellationToken token)
     {
         string translated;
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
-            var translation = translator.TranslateAsync(source, token);
+            var contextual = input != source;
+            var translation = contextual && translator.TryGetManualTranslation(source, out var manual)
+                ? Task.FromResult(manual) : translator.TranslateAsync(input, token);
             translated = KeepPendingDialogue && speechEligible
                 ? await translation.WaitAsync(token)
                 : await translation;
@@ -371,6 +378,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
             }
         }
         PairShown?.Invoke(source, translated);
+        PairShownWithContext?.Invoke(source, translated, input != source);
         if (speech is not null)
             DispatchSpeech(speech, source, translated, () => CanStartSpeech(current, number));
         return translated;
@@ -459,6 +467,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
             sourceMissingSince = null;
             previousSpeechReading = "";
             speakerCue.Reset();
+            dialogueContext.Reset();
             lastDispatchedSpeech = "";
             lastDispatchedSpeechSeen = 0;
             lastReading = Reading.Empty;

@@ -1526,6 +1526,8 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
             IsPcMode ? new ReadScheduler(deepEvery: 6) : new ReadScheduler())
         {
             TimingMode = settings.Style.Timing,
+            UseEnglishDialogueContext = string.Equals(scope.SourceLanguage, "en", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(scope.TargetLanguage, "tr", StringComparison.OrdinalIgnoreCase),
             KeepPendingDialogue = IsPcMode,
             ShowInterfaceFallback = !(IsPcMode && worldReader is not null),
             UseGtaNicknameColors = settings.Dubbing.Cast.UsesGtaCatalog,
@@ -1556,7 +1558,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
                     OcrError = error is null ? null : $"Altyazı okunamadı ({count}). Yeniden deneniyor.";
             });
         };
-        built.PairShown += (source, translation) =>
+        built.PairShownWithContext += (source, translation, contextual) =>
         {
             InspectionSubtitle?.Invoke(source, translation);
             var box = built.LastBox;
@@ -1565,7 +1567,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
                 if (!ReferenceEquals(pipeline, built)) return;
                 LastSource = source;
                 LastTranslation = translation;
-                RecordRecentTranslation(new(scope, source, translation));
+                RecordRecentTranslation(new(scope, source, translation), persist: !contextual);
                 AutoSelectRecognizedGame(source);
                 DiscoverDialogueNames(source);
                 if (box is not null) lastSubtitleBox = box;
@@ -1639,10 +1641,10 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
         foreach (var item in items) RecordRecentTranslation(new(scope, item.Source, item.Translation));
     }
 
-    private void RecordRecentTranslation(TranslationMemoryLine line)
+    private void RecordRecentTranslation(TranslationMemoryLine line, bool persist = true)
     {
         if (services.TranslationMemory is not { } memory || string.IsNullOrWhiteSpace(line.Translation)) return;
-        memory.Record(line);
+        if (persist) memory.Record(line);
         var index = recentTranslations.FindIndex(previous => previous.Scope == line.Scope && previous.Source == line.Source);
         if (index >= 0)
         {
