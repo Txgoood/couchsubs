@@ -40,6 +40,49 @@ public class SubtitleServerTests
             !IPAddress.IsLoopback(address));
 
     [Fact]
+    public async Task ActiveClipUsesPlaybackFeedbackAndRejectsObsoleteReports()
+    {
+        using var server = new SubtitleServer(0);
+        var port = await server.StartAsync();
+        async Task<HttpStatusCode> Report(TvSpeechReceipt clip, string status)
+        {
+            using var reply = await Http.PostAsync($"http://127.0.0.1:{port}/speech-status/{clip.Id}/{status}", null)
+                .WaitAsync(TimeSpan.FromSeconds(5));
+            return reply.StatusCode;
+        }
+
+        var wav = new byte[] { 1, 2, 3 };
+        var path = server.PrepareSpeech(wav);
+        Assert.Equal(wav, await Http.GetByteArrayAsync($"http://127.0.0.1:{port}{path}"));
+        var first = server.SendSpeech(wav, 2000, path);
+        Assert.Equal(HttpStatusCode.NoContent, await Report(first, "loading"));
+        Assert.True(first.Waiting(2250, 2000));
+        Assert.Equal(HttpStatusCode.NoContent, await Report(first, "playing"));
+        Assert.Equal(HttpStatusCode.Conflict, await Report(first, "loading"));
+        Assert.Equal(HttpStatusCode.NoContent, await Report(first, "ended"));
+        Assert.False(first.Waiting(2350, 2000));
+        var next = server.SendSpeech(wav, 2000);
+        Assert.Equal(HttpStatusCode.Conflict, await Report(first, "error"));
+        Assert.Null(next.Outcome);
+        Assert.Equal(HttpStatusCode.NoContent, await Report(next, "blocked"));
+        Assert.Equal("blocked", next.Outcome);
+        var last = server.SendSpeech(wav, 2000);
+        server.StopSpeech();
+        Assert.Equal(HttpStatusCode.Conflict, await Report(last, "playing"));
+        Assert.Equal("stopped", last.Outcome);
+    }
+
+    [Fact]
+    public void LegacyPlaybackHasBoundedFallback()
+    {
+        using var server = new SubtitleServer(0);
+        var clip = server.SendSpeech([1], 2000);
+        Assert.True(clip.Waiting(2249, 2000));
+        Assert.False(clip.Waiting(2250, 2000));
+        Assert.Equal("legacy", clip.Outcome);
+    }
+
+    [Fact]
     public async Task PcServerAcceptsLocalRequestsAndDoesNotListenOnTheLanAddress()
     {
         using var server = new SubtitleServer(0);

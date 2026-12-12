@@ -184,7 +184,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
     private readonly List<PendingSpeech> queue = [];
     private sealed record PendingSpeech(SpokenLine Line, DubbingVoice? Preview, long SubmittedMs, Func<bool>? CanStart);
     private sealed record ReadySpeech(SpeechAudio Audio, bool Preview, long SubmittedMs, long SynthesizedMs,
-        SpokenLine Line, Func<bool>? CanStart);
+        SpokenLine Line, Func<bool>? CanStart, byte[]? PreparedWav, string? PreparedPath);
     private readonly SmartDubbingTimingPolicy timingPolicy = new();
     private int lateLines;
     public bool SmartTiming { get; set; }
@@ -689,7 +689,16 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                 }
                 if (preview is null)
                     LiveDiagnostics.Record("dubbing.synthesis", timer.Elapsed.TotalMilliseconds, line: line.DiagnosticId ?? LiveDiagnostics.LineKey(line.Turkish));
-                return new ReadySpeech(result, preview is not null, submittedMs, Environment.TickCount64, line, canStart);
+                byte[]? preparedWav = null;
+                string? preparedPath = null;
+                if (preview is null && Output == DubbingOutput.Tv && !SmartTiming)
+                {
+                    preparedWav = result.ToWav();
+                    lock (gate)
+                        if (!disposed && number == generation) preparedPath = server().PrepareSpeech(preparedWav);
+                }
+                return new ReadySpeech(result, preview is not null, submittedMs, Environment.TickCount64,
+                    line, canStart, preparedWav, preparedPath);
             }
             catch (OperationCanceledException) when (operationCancellation.IsCancellationRequested)
             {
@@ -735,7 +744,8 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                     line: ready.Line.DiagnosticId ?? LiveDiagnostics.LineKey(ready.Line.Turkish));
             }
         }
-        var wav = speech.ToWav();
+        var wav = ReferenceEquals(speech, ready.Audio) && ready.PreparedWav is { } prepared ? prepared : speech.ToWav();
+        TvSpeechReceipt? tv = null;
         var milliseconds = (int)Math.Ceiling(speech.Duration * 1000);
         lock (gate)
         {
@@ -779,16 +789,21 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                 if (pcDialogue && ready.Line.EstimatedSourceEndMs is { } end)
                     LiveDiagnostics.Record("dubbing.pc_estimated_finish_margin", end - now - milliseconds, line: line);
             }
-            if (output == DubbingOutput.Tv) server().SendSpeech(wav, milliseconds);
+            if (output == DubbingOutput.Tv) tv = server().SendSpeech(wav, milliseconds, ready.PreparedPath);
             else audio.Play(wav);
         }
 
         // Normal subtitle changes never stop a turn that already started.
         // Explicit Stop, source changes and shutdown still invalidate the generation.
-        var duration = milliseconds + (output == DubbingOutput.Tv ? 250 : 60);
         var timer = Stopwatch.StartNew();
-        while (number == Generation && timer.ElapsedMilliseconds < duration)
-            await Task.Delay((int)Math.Min(50, Math.Max(1, duration - timer.ElapsedMilliseconds))).ConfigureAwait(false);
+        while (number == Generation)
+        {
+            var elapsed = timer.ElapsedMilliseconds;
+            if (tv is not null ? !tv.Waiting(elapsed, milliseconds) : elapsed >= milliseconds + 60L) break;
+            await Task.Delay(25).ConfigureAwait(false);
+        }
+        if (number == Generation && tv?.Outcome is "error" or "blocked" or "timeout")
+            ReportFailure(new InvalidOperationException($"TV ses oynatma sorunu ({tv.Outcome})."));
         if (pcDialogue && number == Generation)
             LiveDiagnostics.Record("dubbing.pc_turn_elapsed", milliseconds,
                 line: ready.Line.DiagnosticId ?? LiveDiagnostics.LineKey(ready.Line.Turkish));

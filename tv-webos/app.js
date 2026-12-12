@@ -523,7 +523,8 @@
     onEvent('screen', function (data) { showScreen(data.items, data.duration); });
     onEvent('screen-clear', hideScreen);
     onEvent('style', applyStyle);
-    onEvent('speech', function (data) { if (data.url) playSpeech(server + data.url); });
+    onEvent('speech-prepare', function (data) { if (data.url) preloadSpeech(server + data.url); });
+    onEvent('speech', function (data) { if (data.url) playSpeech(server + data.url, data.id); });
     onEvent('speech-stop', stopSpeech);
   }
 
@@ -539,28 +540,54 @@
   // Audio elements are short lived; generation prevents an old failed playback
   // callback from clearing a newer sentence. The TV's HDMI/game volume is NEVER
   // changed here; only the separate Turkish voice is started or stopped.
-  function playSpeech(url) {
+  var preparedSpeech = null;
+  function preloadSpeech(url) {
+    try {
+      var player = new Audio();
+      player.preload = 'auto';
+      player.src = url;
+      preparedSpeech = { player: player, url: url };
+    } catch (e) { preparedSpeech = null; }
+  }
+
+  function playSpeech(url, id) {
+    var prepared = preparedSpeech && preparedSpeech.url === url ? preparedSpeech.player : null;
     stopSpeech();
+    var address = server;
+    function report(state) {
+      if (!id || !address || current !== speechGeneration) return;
+      try {
+        var request = new XMLHttpRequest();
+        request.open('POST', address + '/speech-status/' + encodeURIComponent(id) + '/' + state, true);
+        request.timeout = 1500;
+        request.send(null);
+      } catch (e) { /* The desktop has a bounded fallback for older TVs. */ }
+    }
     var current = ++speechGeneration;
+    report('loading');
     diag.speech = 'loading';
     clearTimeout(speechSafetyTimer);
     speechSafetyTimer = setTimeout(function () {
       if (current !== speechGeneration) return;
+      report('timeout');
       noteError('tts: playback timeout');
       stopSpeech();
     }, MAX_SPEECH_MS);
     renderDiag();
     try {
-      var player = new Audio();
+      var player = prepared || new Audio();
       speech = player;
       player.preload = 'auto';
       player.onplaying = function () {
         if (current !== speechGeneration) return;
+        report('playing');
         diag.speech = 'playing';
         renderDiag();
       };
       player.onended = function () {
         if (current !== speechGeneration) return;
+        report('ended');
+        ++speechGeneration;
         clearTimeout(speechSafetyTimer);
         speechSafetyTimer = null;
         speech = null;
@@ -571,20 +598,23 @@
       };
       player.onerror = function () {
         if (current !== speechGeneration) return;
+        report('error');
         stopSpeech();
         diag.speech = 'error';
         noteError('tts: audio load failed');
       };
-      player.src = url;
+      if (!prepared) player.src = url;
       var played = player.play();
       if (played && played.catch) played.catch(function (error) {
         if (current !== speechGeneration) return;
+        report('blocked');
         stopSpeech();
         diag.speech = 'blocked';
         noteError('tts: playback blocked');
       });
     } catch (e) {
       if (current !== speechGeneration) return;
+      report('error');
       stopSpeech();
       diag.speech = 'exception';
       noteError('tts: ' + e.message);
@@ -592,6 +622,7 @@
   }
 
   function stopSpeech() {
+    preparedSpeech = null;
     ++speechGeneration;
     clearTimeout(speechSafetyTimer);
     speechSafetyTimer = null;

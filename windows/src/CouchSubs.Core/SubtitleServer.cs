@@ -103,7 +103,7 @@ public sealed class SubtitleServer(int port = 8787, bool listenOnLan = false) : 
     /// <summary>GET ile verilen dosyalar: dublaj sesleri ve seslendirme modelinin ses örnekleri.</summary>
     private readonly Dictionary<string, (byte[] Data, string Type)> files = new(StringComparer.Ordinal);
     private readonly Queue<string> speechPaths = new();
-    private int speechNumber;
+    private TvSpeechReceipt? currentSpeech;
 
     /// <summary>Bağlı TV sayısı değişince çağrılır (iş parçacığı havuzunda).</summary>
     public event Action<int>? ClientsChanged;
@@ -157,6 +157,8 @@ public sealed class SubtitleServer(int port = 8787, bool listenOnLan = false) : 
         List<Client> closing;
         lock (gate)
         {
+            currentSpeech?.Report("stopped");
+            currentSpeech = null;
             closing = [.. clients];
             clients.Clear();
         }
@@ -245,21 +247,51 @@ public sealed class SubtitleServer(int port = 8787, bool listenOnLan = false) : 
     /// Dublaj sesini TV'ye gönderir: ses <c>/speech/&lt;n&gt;.wav</c> adresinden verilir, <c>speech</c> olayı adresi
     /// bildirir. Son 16 ses tutulur.
     /// </summary>
-    public void SendSpeech(byte[] wav, int durationMs)
+    public string PrepareSpeech(byte[] wav)
     {
-        string path;
+        var path = $"/speech/{Guid.NewGuid():N}.wav";
         lock (gate)
         {
-            path = $"/speech/{++speechNumber}.wav";
             files[path] = (wav, "audio/wav");
             speechPaths.Enqueue(path);
             while (speechPaths.Count > 16) files.Remove(speechPaths.Dequeue());
         }
-        Broadcast(Frame("speech", new SortedDictionary<string, object> { ["duration"] = durationMs, ["url"] = path }));
+        Broadcast(Frame("speech-prepare", new SortedDictionary<string, object> { ["url"] = path }));
+        return path;
     }
 
-    /// <summary>TV'de çalan dublajı durdurur.</summary>
-    public void StopSpeech() => Broadcast(Frame("speech-stop", new SortedDictionary<string, object>()));
+    public TvSpeechReceipt SendSpeech(byte[] wav, int durationMs, string? prepared = null)
+    {
+        var path = prepared is not null && FindFile(prepared) is { } file && ReferenceEquals(file.Data, wav)
+            ? prepared : PrepareSpeech(wav);
+        var receipt = new TvSpeechReceipt();
+        lock (gate)
+        {
+            currentSpeech?.Report("stopped");
+            currentSpeech = receipt;
+        }
+        Broadcast(Frame("speech", new SortedDictionary<string, object>
+            { ["duration"] = durationMs, ["url"] = path, ["id"] = receipt.Id }));
+        return receipt;
+    }
+
+    private bool ReceiveSpeechStatus(string path)
+    {
+        var parts = path.Split('/');
+        if (parts.Length != 4) return false;
+        lock (gate)
+            return currentSpeech is { } active && active.Id == parts[2] && active.Report(parts[3]);
+    }
+
+    public void StopSpeech()
+    {
+        lock (gate)
+        {
+            currentSpeech?.Report("stopped");
+            currentSpeech = null;
+        }
+        Broadcast(Frame("speech-stop", new SortedDictionary<string, object>()));
+    }
 
     public void SendStyle(SubtitleStyle style)
     {
@@ -301,6 +333,8 @@ public sealed class SubtitleServer(int port = 8787, bool listenOnLan = false) : 
             else if (!allowed)
                 await RespondAndClose(tcp, "403 Forbidden");
             else if (method == "OPTIONS") await RespondAndClose(tcp, "204 No Content");
+            else if (method == "POST" && path.StartsWith("/speech-status/", StringComparison.Ordinal))
+                await RespondAndClose(tcp, ReceiveSpeechStatus(path) ? "204 No Content" : "409 Conflict");
             else if (method == "GET" && path == "/events") await OpenStream(tcp, target.Contains("viewer=obs", StringComparison.Ordinal));
             else if (method == "GET" && path == "/obs") await RespondAndClose(tcp, ObsOverlay, "text/html; charset=utf-8");
             else if (method == "GET" && FindFile(path) is { } file) await RespondAndClose(tcp, file.Data, file.Type);

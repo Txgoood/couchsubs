@@ -8,5 +8,5 @@
 | Manuel düzeltmelerin çakışması | 219 yerel regresyon testleri geçti |
 | Bozuk kütüphane açılışı | 219 yerel regresyon testleri geçti |
 | Sonradan açılan PS5 analiz akışı | 220 simülasyon testleri geçti |
-| TV repliklerinin erken kesilmesi | Açık, 222 |
+| TV repliklerinin erken kesilmesi | 222 protokol ve simülasyon testleri geçti, TV ölçümü bekliyor |
 | Başka depoya yönlenen güncellemeler | Açık, 235 |

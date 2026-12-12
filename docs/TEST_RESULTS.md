@@ -15,3 +15,7 @@ Release derlemesinde 0 uyarı, 0 hata. 250 Shell testi geçti. Sahte PS5 oturumu
 ## Build 221
 
 546 Core ve 251 Shell testi geçti. Yeni zamanlama testinde ilk çeviri taklidi kaynak metne çok benzediği için gerçek uygulamanın benzerlik filtresine takıldı. İki ayrı Türkçe replikle yeniden çalıştırıldı. Derleme 0 uyarı ve 0 hata.
+
+## Build 222
+
+972 .NET testi geçti, 4 Windows yerel testi atlandı. Release derlemesi temiz. `node tools/tv/speech.test.mjs` ile ön yükleme, oynatma, engelleme, ses hatası, eski sürüm ve oturum dışı olaylar doğrulandı. Yerel HTTP testinde geç ve yanlış sıralı bildirimler reddedildi. TV cihazında ağ ve oynatma süreleri henüz ölçülmedi.

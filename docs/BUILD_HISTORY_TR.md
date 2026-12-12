@@ -166,3 +166,7 @@ PS5 oturumu, seçili analiz özellikleri için ses akışını hazır tutar. Dub
 ## Build 221 — Windows 0.3.71 ve webOS 0.9.99
 
 Her replik için işlem içi kimlik, görüntü yakalama zamanı ve tahmini konuşma bitişi. Akıllı zamanlama yakalamadan itibaren süreyi sayar, konuşma sırası değişince aynı kelimeleri tekrara saymaz. Uygun çıkışlarda sınırlı hızlandırma kullanır.
+
+## Build 222 — Windows 0.3.72 ve webOS 0.9.100
+
+TV sesini önceden yükleme ve klip bazlı oynatma bildirimleri. Windows, durum bildirmeyen eski TV uygulamaları için önceki süre sınırını kullanır. Sesli uyarı hatalarını bekletmeden bildirir. Yeni altyazının eski repliği bilerek kestiği modlar korunur.
