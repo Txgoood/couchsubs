@@ -1,3 +1,19 @@
 # Performans hedefleri
 
 OCR 100 ms, kayıtlı çeviri 10 ms, yerel çeviri 250 ms, ses ayrıştırma 90 ms, sentez başlangıcı 700 ms, toplam p95 1.200 ms üst sınırları hedeflenir. Her ölçümde cihaz, model, örnek sayısı, soğuk ve sıcak başlangıç, düşen replik sayısı, p50 ve p95 belirtilmeli. Henüz yeni donanım ölçümü yok.
+
+## 223 · Linux CPU üzerinde RNNoise 0.4.6
+
+FFmpeg flite/slt ile üretilen 297.360 örneklik tek kanallı konuşmaya 330 Hz ton eklendi, iki kanala kopyalandı. `tools/priority1/stem_quality.py` gerçek alt sürecin çıkışını kaynak konuşma ve arka planla en küçük kareler yöntemiyle karşılaştırdı. Konuşma katsayısı 0,9622 ve arka plan katsayısı 0,7513 çıktı. Bu değerler doğruluk yüzdeleri değildir. İki kanala aynı sinyal verildiğinden sıfır yan kanal hatası gerçek stereo korumasını kanıtlamaz. Ayrı birim testinde farklı sol ve sağ kanallar kullanıldı.
+
+Mevcut rnnoise_model_probe.py ile 1.499 gecikme örneğinin p95 değeri 21,263 ms, en yüksek değer 25,412 ms. 90 ms sınırını aşan örnek yok. 960 örnek gecikme varsayımı kullanıldı. Müzik ve efekt simülasyonunda ayrılan sesteki arka plan katsayısı 0,3487. Yalnız arka plan senaryosunda çıkış/giriş RMS oranı 0,0524. Bunlar cihazdan kulaklığa toplam süre değildir.
+
+**Karar** — Doğrulanmış konuşma güveni eksik ve arka plan sızıntısı yüksek. Bu modeli otomatik canlı bastırma için kullanma. Inworld CPU/CUDA ve harici ONNX ses sonuçları aynı araçla karşılaştırılabilir. Şu aşamada bunlar için yeni çalıştırma sonucu yok. Yeni model veya ağırlık dağıtılmadı.
+
+Aynı çalışma için 48 kHz PCM16 temiz konuşma, eşzamanlı stereo karışım ve tek kanallı tahmin gerekir.
+
+```sh
+python tools/priority1/stem_quality.py clean.wav stereo.wav --rnnoise
+python tools/priority1/stem_quality.py clean.wav stereo.wav --inworld cpu
+python tools/priority1/stem_quality.py clean.wav stereo.wav --stem isolated.wav
+```

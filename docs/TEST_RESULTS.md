@@ -19,3 +19,7 @@ Release derlemesinde 0 uyarı, 0 hata. 250 Shell testi geçti. Sahte PS5 oturumu
 ## Build 222
 
 972 .NET testi geçti, 4 Windows yerel testi atlandı. Release derlemesi temiz. `node tools/tv/speech.test.mjs` ile ön yükleme, oynatma, engelleme, ses hatası, eski sürüm ve oturum dışı olaylar doğrulandı. Yerel HTTP testinde geç ve yanlış sıralı bildirimler reddedildi. TV cihazında ağ ve oynatma süreleri henüz ölçülmedi.
+
+## 223 · Çevrimdışı ölçüm
+
+5 akış ve 10 referans testi geçti. RNNoise gerçek alt süreci sentetik ses ile çalıştırıldı. Oyun sesi kullanılmadı. Bu araç değişikliği masaüstü ve TV uygulamalarının numarasını değiştirmez.
