@@ -97,7 +97,7 @@ public sealed partial class FileTranslationMemory : ITranslationMemory
             if (line.AutomaticallySavedAt is null) { if (countLookup) Interlocked.Increment(ref Counts(scope).Manual); translation = line.Translation; return true; }
         }
         if (!manualOnly && Volatile.Read(ref library).TryGet(scope, source, out translation, countLookup)) return true;
-        if (!manualOnly && found && line is not null && !IsKnownOcrArtifact(line)) { if (countLookup) Interlocked.Increment(ref Counts(scope).Automatic); translation = line.Translation; return true; }
+        if (!manualOnly && found && line is not null && IsSafeAutomatic(line)) { if (countLookup) Interlocked.Increment(ref Counts(scope).Automatic); translation = line.Translation; return true; }
         translation = "";
         return false;
     }
@@ -142,6 +142,13 @@ public sealed partial class FileTranslationMemory : ITranslationMemory
         (line.Source.Trim().ToUpperInvariant() is "20 VIEW" or "CADD MARKER" ||
          line.Source.Contains("Kupa kazan", StringComparison.OrdinalIgnoreCase));
 
+    private static bool IsSafeAutomatic(TranslationMemoryLine line) =>
+        !IsKnownOcrArtifact(line) && line.Source.Length <= 4096 && line.Translation.Length <= 4096 &&
+        line.Source.Any(char.IsLetter) && line.Translation.Any(char.IsLetter) &&
+        TextMatch.Normalize(line.Source) != TextMatch.Normalize(line.Translation) &&
+        !line.Source.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Any(word => OcrNoise.Score(word) < 0) &&
+        !line.Translation.Contains('\0');
+
     public void Record(TranslationMemoryLine line)
     {
         if (IsKnownOcrArtifact(line))
@@ -149,10 +156,11 @@ public sealed partial class FileTranslationMemory : ITranslationMemory
             LiveDiagnostics.Record("memory.rejected", source: "known_ocr_artifact");
             return;
         }
-        if (!line.Source.Any(char.IsLetter) || !line.Translation.Any(char.IsLetter) ||
-            TextMatch.Normalize(line.Source) == TextMatch.Normalize(line.Translation) ||
-            line.Source.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Any(word => OcrNoise.Score(word) < 0))
+        if (!IsSafeAutomatic(line))
+        {
+            LiveDiagnostics.Record("memory.rejected", source: "quality_gate");
             return;
+        }
 
         var key = Key.For(line.Scope, line.Source).Equivalent();
         lock (pendingGate)

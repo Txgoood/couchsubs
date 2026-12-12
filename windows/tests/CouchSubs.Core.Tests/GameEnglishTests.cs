@@ -8,6 +8,7 @@ namespace CouchSubs.Core.Tests;
 public class GameEnglishTests
 {
     [Theory]
+    [InlineData("He needs two shots of insulin.", "He needs two injections of insulin.")]
     [InlineData("Police are actively looking for you.", "Police are actively searching for you.")]
     [InlineData("Get her off our ass.", "Make her leave us alone.")]
     [InlineData("Could you do me a solid and pick up the car?", "Could you do me a favor and pick up the car?")]

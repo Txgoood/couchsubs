@@ -35,6 +35,8 @@ public static partial class GameEnglish
     /// <summary>Bilinen ifadeler düz İngilizceye çevrilir; cümle başındaki büyük harf korunur.</summary>
     public static string Plain(string sentence)
     {
+        // Disambiguate only explicit local context; never infer an injection from "shot" alone.
+        sentence = Regex.Replace(sentence, @"\bshots? of (?:medicine|insulin|antibiotics)\b", match => Regex.Replace(match.Value, @"^shots?", match.Value.StartsWith("shots", StringComparison.OrdinalIgnoreCase) ? "injections" : "injection", RegexOptions.IgnoreCase), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         foreach (var (pattern, plain) in Phrases)
             sentence = pattern.Replace(sentence, match => char.IsUpper(match.Value[0]) ? char.ToUpperInvariant(plain[0]) + plain[1..] : plain);
         return sentence;
