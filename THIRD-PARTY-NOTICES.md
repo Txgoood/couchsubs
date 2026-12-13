@@ -82,3 +82,14 @@ Text recognition (Vision) and translation (Translation framework) are provided b
 
 CouchSubs is not affiliated with or endorsed by Sony Interactive Entertainment. "PlayStation" and "PS5"
 are trademarks of Sony Interactive Entertainment Inc. LG and webOS are trademarks of LG Electronics Inc.
+
+## Additional Windows development components
+
+| Component | License or verification | Source |
+|---|---|---|
+| Silero VAD v6.2.1 | MIT, license included in vad/LICENSE.silero | https://github.com/snakers4/silero-vad |
+| sherpa-onnx 2.0.1 runtime | Apache-2.0 | https://github.com/k2-fsa/sherpa-onnx |
+| Wav2Vec2 emotion recognition ONNX | MIT metadata verified during packaging, included model card | https://huggingface.co/onnx-community/wav2vec2-emotion-recognition-ONNX |
+| 3D-Speaker ERes2Net VoxCeleb weights | Separate redistribution terms require verification before public release | https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models |
+
+The modified development source is available at https://github.com/Txgoood/couchsubs. Upstream authors retain their original notices.

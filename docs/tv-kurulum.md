@@ -61,13 +61,13 @@ ares-novacom --device tv --getkey
 ares-install -d tv com.couchsubs.tv_0.7.0_all.ipk
 ```
 
-Paketi [Sürümler](https://github.com/yorulmazsinan/couchsubs/releases) sayfasından indirin.
+Paketi [GitHub Actions](https://github.com/Txgoood/couchsubs/actions/workflows/windows.yml) sayfasından indirin.
 
 ## Samsung TV
 
 Samsung, uygulamanın her TV için ayrı imzalanmasını ister. CouchSubs bunu sizin yerinize yapar: tek gereken, bir kez
 ücretsiz bir Samsung hesabıyla giriş yapmanız. Sorun olursa
-[Issues](https://github.com/yorulmazsinan/couchsubs/issues) sayfasından TV modelinizle birlikte yazın.
+[Issues](https://github.com/Txgoood/couchsubs/issues) sayfasından TV modelinizle birlikte yazın.
 
 ### 1. TV'de geliştirici modunu açın
 
@@ -93,7 +93,7 @@ Samsung, uygulamanın her TV için ayrı imzalanmasını ister. CouchSubs bunu s
 - **"TV uygulaması kurulamadı" derse:** TV'yi kumandanın güç tuşunu Samsung logosu çıkana kadar basılı tutarak yeniden
   başlatın. Sonra CouchSubs'ta sağ üstteki dişliye (Ayarlar) basın, **CouchSubs TV uygulaması** kutusunda **Yeniden
   dene**'ye basın. Yarım kalan kurulumların çoğu böyle düzeliyor. Yine olmazsa kutuda TV'nin verdiği sebep yazar;
-  onu [Issues](https://github.com/yorulmazsinan/couchsubs/issues) sayfasına yazın.
+  onu [Issues](https://github.com/Txgoood/couchsubs/issues) sayfasına yazın.
 - **TV'de sürekli "İzin ver" penceresi çıkıyorsa:** kumandayla bir kez **İzin ver**'i seçin. Pencere, TV uygulaması
   henüz kurulmamışken CouchSubs onu açmaya çalıştıkça çıkar; uygulama kurulunca kesilir. Ayarlarda
   **Bağlantı › Harici Cihaz Yöneticisi › Cihaz Bağlantı Yöneticisi** altında bilgisayarı **İzin Ver** yapabilirsiniz
@@ -106,7 +106,7 @@ Samsung, uygulamanın her TV için ayrı imzalanmasını ister. CouchSubs bunu s
 Otomatik kurulum çalışmazsa [Tizen Studio](https://developer.samsung.com/smarttv/develop/getting-started/setting-up-sdk/installing-tv-sdk.html)
 ile kurabilirsiniz: Package Manager'dan **Samsung Certificate Extension**'ı kurun, **Device Manager**'dan TV'ye bağlanın,
 **Certificate Manager**'da TV'nin DUID'iyle **Samsung** türünde sertifika profili oluşturun. Sonra
-[Sürümler](https://github.com/yorulmazsinan/couchsubs/releases) sayfasındaki `CouchSubs-samsung-kaynak.zip`'i bir
+[GitHub Actions](https://github.com/Txgoood/couchsubs/actions/workflows/windows.yml) sayfasındaki `CouchSubs-samsung-kaynak.zip`'i bir
 klasöre açıp:
 
 ```bash
@@ -117,7 +117,7 @@ tizen install -n KLASOR/CouchSubs.wgt -t TV_ADI
 ## Android TV / Google TV
 
 Gerçek TV'de denendi. Bazı TV'ler HDMI görüntüsünü başka uygulamaya vermeyebilir; böyle bir durumda altyazılar
-görünür ama arkası siyah kalır. Lütfen [Issues](https://github.com/yorulmazsinan/couchsubs/issues) sayfasından
+görünür ama arkası siyah kalır. Lütfen [Issues](https://github.com/Txgoood/couchsubs/issues) sayfasından
 TV modelinizle birlikte yazın.
 
 ### 1. TV'de hata ayıklamayı açın
@@ -144,7 +144,7 @@ Kurulumdan sonra hata ayıklamayı kapatabilirsiniz; yeni sürümleri kurmak iç
 CouchSubs TV'yi ağda bulamazsa (bazı TV'ler ağdan hata ayıklamaya izin vermez):
 
 1. **Ayarlar › Uygulamalar › Güvenlik ve kısıtlamalar › Bilinmeyen kaynaklar**'dan dosya yöneticisine izin verin.
-2. [Sürümler](https://github.com/yorulmazsinan/couchsubs/releases) sayfasından `CouchSubs-androidtv.apk` dosyasını
+2. [GitHub Actions](https://github.com/Txgoood/couchsubs/actions/workflows/windows.yml) sayfasından `CouchSubs-androidtv.apk` dosyasını
    indirip bir USB belleğe kopyalayın ve TV'ye takın.
 3. TV'de dosya yöneticisiyle dosyayı açıp kurun. TV'nizde dosya yöneticisi yoksa Play Store'dan ücretsiz birini kurun.
 4. CouchSubs'ın TV adımında **Android TV / Google TV**'yi seçin ve TV'de CouchSubs'ı açın.

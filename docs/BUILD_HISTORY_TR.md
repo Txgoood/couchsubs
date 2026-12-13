@@ -220,3 +220,7 @@ Gelişmiş ses ayarlarında yerel JSON tanılama özeti. İki günlük dosyasın
 ## Build 234 — Windows 0.3.84 ve webOS 0.9.112
 
 Tek düğmeyle dengeli konuşma ayarı. Çıkış, seçili oyun, karakter profili ve cihaz kimliği değişmez. Yapısal olarak bozuk ayarlarda geçerli yedek kullanılır. Hasarlı dosya yeni kayıtta ayrı saklanır.
+
+## Build 235 — Windows 0.3.85 ve webOS 0.9.113
+
+Paketlere gizlilik, lisans ve [geri dönüş](ROLLBACK_TR.md) belgeleri eklendi. Paketleme iş akışı dosya bazlı SHA-256 üretir. Kod imzalama sertifikası sağlanmadı. 3D-Speaker ağırlıklarının yeniden dağıtım şartları yayın öncesinde ayrıca doğrulanmalıdır.

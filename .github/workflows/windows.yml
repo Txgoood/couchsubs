@@ -181,9 +181,14 @@ jobs:
         shell: pwsh
         run: |
           node --check tv-webos/app.js
+          if ($LASTEXITCODE -ne 0) { throw "TV uygulaması sözdizimi hatası" }
           node --check tv-webos/platform.js
+          if ($LASTEXITCODE -ne 0) { throw "Platform sözdizimi hatası" }
           node tools/tv/speech.test.mjs
+          if ($LASTEXITCODE -ne 0) { throw "TV ses testi başarısız" }
           python -X utf8 scripts/check-strings.py
+          if ($LASTEXITCODE -ne 0) { throw "Türkçe metin denetimi başarısız" }
+          python -m unittest discover -s scripts
         continue-on-error: false
 
       - name: TV paketleri
@@ -320,6 +325,12 @@ jobs:
 
       # Kurulum dosyası ve uygulama içi güncelleme paketleri (Velopack, MIT). Sürümde önceki sürüm indirilir; yalnız
       # değişen parçalar (delta) da üretilir. Her derlemede denenir ki paketleme hatası sürüm anında çıkmasın.
+      - name: Taşınabilir sürüme lisans ve gizlilik belgelerini ekle
+        shell: pwsh
+        run: |
+          Copy-Item LICENSE, THIRD-PARTY-NOTICES.md, PRIVACY.md publish/CouchSubs/
+          Copy-Item docs/ROLLBACK_TR.md publish/CouchSubs/
+
       - name: Kurulum dosyası
         shell: pwsh
         run: |
@@ -330,7 +341,7 @@ jobs:
             "$appVersion-dev.$appBuild"
           }
           Copy-Item -Recurse publish/CouchSubs pack
-          Copy-Item LICENSE, THIRD-PARTY-NOTICES.md pack/
+          if (-not (Test-Path pack/PRIVACY.md)) { throw "Gizlilik belgesi eksik" }
           dotnet tool install -g vpk --version 1.2.161
           if ($env:GITHUB_REF_TYPE -eq "tag") {
             vpk download github --repoUrl https://github.com/Txgoood/couchsubs -o Releases
@@ -368,6 +379,18 @@ jobs:
             }
           }
           finally { $zip.Dispose() }
+
+      - name: Geliştirme paketlerinin bütünlüğünü kaydet
+        shell: pwsh
+        run: |
+          python -X utf8 scripts/package-checksums.py publish/CouchSubs installer dist/tv-app
+          if ($LASTEXITCODE -ne 0) { throw "Paket özeti oluşturulamadı" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: couchsubs-checksums
+          path: package-sha256.json
+          if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
         with:

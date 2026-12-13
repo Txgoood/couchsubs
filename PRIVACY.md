@@ -59,3 +59,9 @@ The TV app receives subtitles only from the CouchSubs computer on your home netw
 to the internet.
 
 Contact: https://github.com/Txgoood/couchsubs/issues
+
+## Geliştirme sürümündeki yerel kayıtlar
+
+Windows'ta kullanıcı verileri %LOCALAPPDATA%\CouchSubs altındadır. Kişisel çeviri hafızası, içe aktarılan oyun metinleri, karakter adları ve etkinleştirilen özelliklere göre ses profilleri burada tutulur. Yerel tanılama günlükleri karakter adları ve zamanlama bilgileri içerebilir. Tanılama özeti yalnız sayısal istatistikler ve izin verilen durum adlarını içerir. Kütüphane yedeğinde oyun metinleri bulunur. Uygulama bu dosyaları kendiliğinden göndermez.
+
+Windows development builds store translation memory, imported text, character names and optional voice profiles under %LOCALAPPDATA%\CouchSubs. Local logs may include names and timing. The diagnostic summary exports aggregate metrics and selected status labels. A library backup includes game text. Neither export is automatically uploaded.
