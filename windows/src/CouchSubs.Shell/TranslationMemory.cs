@@ -147,6 +147,7 @@ public sealed partial class FileTranslationMemory : ITranslationMemory
         line.Source.Any(char.IsLetter) && line.Translation.Any(char.IsLetter) &&
         TextMatch.Normalize(line.Source) != TextMatch.Normalize(line.Translation) &&
         !line.Source.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Any(word => OcrNoise.Score(word) < 0) &&
+        DialogueMeaning.PreservesNumbers(line.Source, line.Translation) &&
         !line.Translation.Contains('\0');
 
     public void Record(TranslationMemoryLine line)
@@ -343,11 +344,13 @@ internal sealed class MemoryTranslator(ITextTranslator inner, ITranslationMemory
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (TryGetSavedTranslation(text, out var saved)) return Task.FromResult(saved);
+        if (DialogueMeaning.Local(scope, text) is { } local) return Task.FromResult(local);
         (memory as FileTranslationMemory)?.RecordFallback(scope);
         return inner.TranslateAsync(text, cancellationToken);
     }
 
     public IReadOnlyList<SpokenLine> SpokenLines(string source, string translation) =>
-        (memory is FileTranslationMemory file ? file.Peek(scope, source, out var saved) : memory.TryGet(scope, source, out saved)) && saved == translation
+        (memory is FileTranslationMemory file ? file.Peek(scope, source, out var saved) : memory.TryGet(scope, source, out saved)) && saved == translation ||
+        DialogueMeaning.Local(scope, source) == translation
             ? SubtitleDialogue.Parse(source, translation) : inner.SpokenLines(source, translation);
 }

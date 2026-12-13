@@ -196,3 +196,7 @@ Etkin yalıtılmış ses işçisi, uygun PS5 ve harici kaynak akışlarında do�
 ## Build 228 — Windows 0.3.78 ve webOS 0.9.106
 
 Türkçe seslendirme negatif sayıları, yüzdeleri ve yaygın ölçü birimlerini okur. En küçük 64 bit tamsayıda sınırsız özyineleme ve uzun kesirlerde taşma düzeltildi. Yazılı altyazı korunur.
+
+## Build 229 — Windows 0.3.79 ve webOS 0.9.107
+
+Tekrarlanan OCR aynı bağlam sonucunu korur. Bazı kısa İngilizce deyim, olumsuzluk ve hitaplar için yerel Türkçe karşılıklar eklendi. Sayı farkları otomatik hafızaya alınmaz. Kullanıcı düzeltmeleri ve hazır kütüphane önceliklidir.

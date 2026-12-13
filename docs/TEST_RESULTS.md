@@ -49,3 +49,7 @@ Release derlemesi temiz. 988 .NET testi geçti, Windows gerektiren 4 test atland
 ## 228
 
 563 çekirdek testi geçti. Sekiz yeni örnek sayı, saat ve ölçü birimlerini kapsıyor. Sentez motorunun ses kalitesi için dinleme ölçümü yapılmadı.
+
+## 229
+
+İlk koşuda 2D menü etiketi ile yeni bir isim testi başarısız oldu. Sayı kontrolü bağımsız sayılara daraltıldı ve özel isim öneki korundu. Son koşuda 268 Shell testi geçti.
