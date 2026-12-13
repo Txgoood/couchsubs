@@ -7,6 +7,23 @@ namespace CouchSubs.Core.Tests;
 
 public class SpeechRecoveryTests
 {
+    [Fact]
+    public void PocketStreamSentinelRequiresMatchingRiffAndCompletePcmFrames()
+    {
+        var wav = new SpeechAudio([0.5f, -0.5f], 24000).ToWav();
+        BinaryPrimitives.WriteUInt32LittleEndian(wav.AsSpan(40), 2_000_000_000);
+        Assert.Throws<InvalidDataException>(() => SpeechAudio.FromWav(wav));
+        BinaryPrimitives.WriteUInt32LittleEndian(wav.AsSpan(4), 2_000_000_036);
+        var audio = SpeechAudio.FromWav(wav);
+        Assert.Equal(24000, audio.SampleRate);
+        Assert.Equal(2, audio.Samples.Length);
+        Assert.True(audio.Samples[0] > 0 && audio.Samples[1] < 0);
+        Assert.Throws<InvalidDataException>(() => SpeechAudio.FromWav(wav[..^1]));
+        Assert.Throws<InvalidDataException>(() => SpeechAudio.FromWav(wav[..44]));
+        BinaryPrimitives.WriteUInt32LittleEndian(wav.AsSpan(40), 100);
+        Assert.Throws<InvalidDataException>(() => SpeechAudio.FromWav(wav));
+    }
+
     [Theory]
     [InlineData(20, 0)]
     [InlineData(22, 0)]

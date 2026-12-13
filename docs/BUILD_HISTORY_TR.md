@@ -244,3 +244,7 @@ Oyun bazlı telaffuz sözlüğü ve karakter yedeği, son replikte ses seçimini
 ## Build #240 · Windows v0.3.90 / webOS v0.9.118
 
 Türkçe replikler çeviri ve ekran katmanına uğramadan ses sırasına aktarılıyor. Türkçe duygu ipuçları, isim ve satır kayması, kısa replikler, arayüz ayrımı ve oyun geçişleri için regresyon kapsamı genişletildi. macOS testinde Xcode kaynaklarını hazırlama ve gerçek TTS denemesi eklendi.
+
+## Build #241 · Windows v0.3.91
+
+Bağımsız Windows geliştirme sürümü. Pocket TTS HTTP akış başlığı için uyumluluk düzeltmesi ve paketlenen motorla altı Türkçe ses testi. PC ve PS5 aynı WAV okuyucusunu kullanır. Bu derleme IPK içermez.

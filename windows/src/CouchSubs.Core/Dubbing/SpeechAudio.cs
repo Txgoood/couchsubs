@@ -57,7 +57,15 @@ public sealed class SpeechAudio(float[] samples, int sampleRate)
             {
                 if (rate is <= 0 or > 384000 || channels == 0 || (format, bits) is not ((1, 16) or (3, 32)))
                     throw new InvalidDataException("Geçersiz WAV biçimi");
-                long length = size is 0 or uint.MaxValue ? bytes.Length - body : size;
+                // kyutai-labs/pocket-tts v4.0.1 rust/src/audio.rs uses one billion
+                // mono PCM16 frames for non-seekable HTTP output. Match the full
+                // header pair, never clamp ordinary truncated WAVs to available bytes.
+                var pocketStream = body == 44 && size == 2_000_000_000 &&
+                    BinaryPrimitives.ReadUInt32LittleEndian(bytes[4..]) == 2_000_000_036 &&
+                    format == 1 && channels == 1 && bits == 16 && rate == 24000 &&
+                    BinaryPrimitives.ReadUInt16LittleEndian(bytes[32..]) == 2 &&
+                    BinaryPrimitives.ReadUInt32LittleEndian(bytes[28..]) == 48000;
+                long length = size is 0 or uint.MaxValue || pocketStream ? bytes.Length - body : size;
                 var frame = channels * bits / 8;
                 if (length <= 0 || length > bytes.Length - body || length % frame != 0) throw new InvalidDataException("Desteklenmeyen WAV");
                 var samples = new float[(int)length / frame];

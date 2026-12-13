@@ -1,6 +1,6 @@
-# Build 240 · Teknik değerlendirme
+# Build 241 · Teknik değerlendirme
 
-Windows 0.3.90 ve webOS 0.9.118 test adayıdır. Ana dal ve herkese açık dağıtım değişmedi. Başlangıç sürümüne dönmek için [geri dönüş kılavuzunu](ROLLBACK_TR.md) kullanın.
+Windows 0.3.91 PC ve PS5 için bağımsız test adayıdır. Ana dal ve herkese açık dağıtım değişmedi. Başlangıç sürümüne dönmek için [geri dönüş kılavuzunu](ROLLBACK_TR.md) kullanın.
 
 PC doğrudan dublajı Türkçe OCR paketi gerektirir. İsim yoksa varsayılan ses kullanılır. Türkçe duygu tahmini metin ipuçlarına dayanır. Gerçek oyun doğruluğu ve gecikmesi henüz ölçülmedi.
 
@@ -13,6 +13,6 @@ PC doğrudan dublajı Türkçe OCR paketi gerektirir. İsim yoksa varsayılan se
 | Zamanlama | TV oynatma geri bildirimi ve kuyruk testleri mevcut. Gerçek TV ve PULSE 3D gecikme yüzdelikleri henüz ölçülmedi. |
 | Oyun sesi | [RNNoise ölçümü](PERFORMANCE_REPORT.md) nedeniyle seçici bastırma canlı akışta açık değil. TV, HDMI diyalog kanalını doğrudan kontrol etmez. |
 | Donanım | CPU ve DirectML için geri dönüş testleri mevcut. Bu sürümle RTX 5080, CUDA ve gerçek PS5 akışı ölçülmedi. |
-| Kurulum | İmzalı yeni dağıtım kanalı etkin değil. Windows kurulum ve geri dönüş akışının fiziksel cihazda doğrulanması, Mac derlemesi ve model dağıtım koşullarının kontrolü açık. |
+| Kurulum | İmzalı yeni dağıtım kanalı etkin değil. Windows kurulum ve geri dönüş akışının fiziksel cihazda doğrulanması, model dağıtım koşullarının kontrolü açık. |
 
 [PS5 kullanıcı testleri](PS5_USER_TESTS.md) • [Geliştirme planı](DEVELOPMENT_PLAN.md) • [Sürüm geçmişi](BUILD_HISTORY_TR.md)

@@ -97,3 +97,7 @@ Windows çözümü .NET 10.0.405 ile Linux üzerinde Release olarak uyarısız d
 Bir ara çalışmada sahte DeepL isteğinin iptal süresi ile zaman aşımı yarışı yakalandı. İlk HTTP gönderiminde doğrudan iptal edilen test 5 kez art arda ve son tam grupta geçti. Çevrimiçi işlem bitmişse veya süresi dolmuşsa gereksiz paralel yerel iş başlatılmıyor. Gerçek DeepL hizmetine istek yapılmadı.
 
 Türkçe senaryolarında OCR çıktıları taklit edildi. Eksik dil paketi, çalışan PC oturumunda profil ve dil geçişi, ekran çevirisi engeli, etiketin alt satıra taşması, aynı repliği söyleyen farklı kişiler, varsayılan ses, arayüz ve duygu ipuçları sınandı. Gerçek Windows OCR, PC oyunu ve PS5 için [cihaz listesi](PS5_USER_TESTS.md) geçerlidir.
+
+## Build 241 · Windows
+
+[Motorun akış başlığı](https://github.com/kyutai-labs/pocket-tts/blob/v4.0.1/rust/src/audio.rs) baştan uzunluğu bilinmeyen ses için bir milyar PCM16 örneği bildiriyor. #240 Windows okuyucusunda bunu temsil eden test InvalidDataException ile başarısız oldu. #241 tam başlık eşleşmesini kabul ediyor. Boş, yarım ve tutarsız kayıtlar reddedildi. Yerel Release derlemesinde 0 hata ve 0 uyarı, 1.058 başarılı test, 4 yerel DLL ve 1 Windows motor testi atlandı. Windows iş akışı paketlenen motoru ve SHA-256 doğrulamalı modeli hazırladıktan sonra altı ses için ayrı uçtan uca test çalıştırır. Bu test sesin anlam ve doğallığını puanlamaz.

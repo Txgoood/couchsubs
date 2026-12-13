@@ -139,6 +139,8 @@ jobs:
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
       DOTNET_NOLOGO: "1"
+      # This development branch produces independent Windows builds.
+      WINDOWS_ONLY: ${{ github.ref == 'refs/heads/feat/windows-direct-turkish-captions-239' && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -179,6 +181,7 @@ jobs:
           path: android-apk
 
       - name: webOS 2.0 JavaScript sözdizimi ve TV sürümü
+        if: env.WINDOWS_ONLY != 'true'
         shell: pwsh
         run: |
           node --check tv-webos/app.js
@@ -187,27 +190,29 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Platform sözdizimi hatası" }
           node tools/tv/speech.test.mjs
           if ($LASTEXITCODE -ne 0) { throw "TV ses testi başarısız" }
+
           python -X utf8 scripts/check-strings.py
           if ($LASTEXITCODE -ne 0) { throw "Türkçe metin denetimi başarısız" }
-          python -m unittest discover -s scripts
-        continue-on-error: false
+
+      - name: Paketleme testleri
+        run: python -m unittest discover -s scripts
 
       - name: TV paketleri
         shell: bash
         run: |
-          npm install -g @webos-tools/cli
-          ./scripts/package-tv.sh
+          if [[ "$WINDOWS_ONLY" != true ]]; then
+            npm install -g @webos-tools/cli
+            ./scripts/package-tv.sh
+          fi
           ./scripts/package-tizen.sh
           if [ -d android-apk ]; then ./scripts/bundle-android-apk.sh "$(ls android-apk/*.apk | head -1)"; fi
 
       # Keep paired release numbers aligned without affecting Android/Tizen versions.
-      - name: Windows ve webOS build numaraları uyumlu mu
+      - name: Windows paket sürümünü doğrula
         id: paired-version
         shell: pwsh
         run: |
           $props = Get-Content windows/Directory.Build.props -Raw
-          $tv = Get-Content tv-webos/appinfo.json -Raw | ConvertFrom-Json
-          $platform = Get-Content tv-webos/platform.js -Raw
           # Read version/build from the actual binaries' source of truth rather than
           # duplicating literal versions here (previous Build #133/#134 CI failure).
           if ($props -notmatch '<AssemblyVersion>(\d+\.\d+\.\d+)\.(\d+)</AssemblyVersion>') {
@@ -221,6 +226,12 @@ jobs:
           if (-not $props.Contains("<FileVersion>$windowsVersion.$buildNumber</FileVersion>")) {
             throw "Windows FileVersion/AssemblyVersion uyuşmuyor"
           }
+          if ($env:WINDOWS_ONLY -eq 'true') {
+            Write-Host "Windows v$windowsVersion / Build #$buildNumber doğrulandı"
+            exit 0
+          }
+          $tv = Get-Content tv-webos/appinfo.json -Raw | ConvertFrom-Json
+          $platform = Get-Content tv-webos/platform.js -Raw
           if ($platform -notmatch "appVersion: '([^']+)'") {
             throw "webOS appVersion okunamadı"
           }
@@ -237,8 +248,8 @@ jobs:
           Write-Host "Paired Windows v$windowsVersion ve webOS v$($tv.version) · Build #$buildNumber doğrulandı"
           "webos-artifact=couchsubs-webos-v$platformVersion-build$buildNumber-ipk" >> $env:GITHUB_OUTPUT
 
-      # Always expose the standalone IPK separately from the Windows EXE artifact.
       - uses: actions/upload-artifact@v4
+        if: env.WINDOWS_ONLY != 'true'
         with:
           retention-days: ${{ startsWith(github.ref, 'refs/heads/feat/windows-') && 14 || 0 }}
           name: ${{ steps.paired-version.outputs.webos-artifact }}
@@ -324,7 +335,17 @@ jobs:
       # Türkçe dublajın ses motoru (Kyutai pocket-tts, MIT): sabit sürüm, özeti denetlenir.
       - name: Dublaj ses motoru
         shell: bash
-        run: ./scripts/fetch-pocket-tts.sh windows publish/CouchSubs/tts
+        run: bash scripts/fetch-pocket-tts.sh windows publish/CouchSubs/tts
+
+      - name: Gerçek Pocket TTS ile altı Türkçe sesi doğrula
+        if: env.WINDOWS_ONLY == 'true'
+        shell: pwsh
+        run: |
+          $env:COUCHSUBS_TEST_POCKET_EXE = (Resolve-Path publish/CouchSubs/tts/pocket-tts.exe).Path
+          dotnet test windows/tests/CouchSubs.Translation.Tests -c Release --no-build --filter FullyQualifiedName~WindowsPocketTests --logger "trx;LogFileName=voices.trx" --results-directory "$env:RUNNER_TEMP/voices"
+          if ($LASTEXITCODE -ne 0) { throw "Türkçe ses üretimi başarısız" }
+          [xml]$report = Get-Content "$env:RUNNER_TEMP/voices/voices.trx" -Raw
+          if ($report.TestRun.ResultSummary.Counters.passed -ne '1') { throw "Ses testi atlandı" }
 
       # Kurulum dosyası ve uygulama içi güncelleme paketleri (Velopack, MIT). Sürümde önceki sürüm indirilir; yalnız
       # değişen parçalar (delta) da üretilir. Her derlemede denenir ki paketleme hatası sürüm anında çıkmasın.
@@ -386,7 +407,9 @@ jobs:
       - name: Geliştirme paketlerinin bütünlüğünü kaydet
         shell: pwsh
         run: |
-          python -X utf8 scripts/package-checksums.py publish/CouchSubs installer dist/tv-app
+          $roots = @('publish/CouchSubs', 'installer')
+          if ($env:WINDOWS_ONLY -ne 'true' -or (Test-Path dist/tv-app/*)) { $roots += 'dist/tv-app' }
+          python -X utf8 scripts/package-checksums.py @roots
           if ($LASTEXITCODE -ne 0) { throw "Paket özeti oluşturulamadı" }
 
       - uses: actions/upload-artifact@v4

@@ -1,6 +1,6 @@
-# Build 238 için PS5 kullanıcı testi
+# Build 241 için PS5 kullanıcı testi
 
-Windows 0.3.88 ve webOS 0.9.116 aynı derlemeye aittir. [Geri dönüş](ROLLBACK_TR.md) için önce uygulamayı kapatıp kullanıcı verilerini yedekleyin. İlk denemede taşınabilir Windows klasörünü ayrı bir konuma açın. Belgelerdeki testler gerçek donanımda henüz çalıştırılmadı.
+Windows 0.3.91 bağımsız PC ve PS5 test sürümüdür. [Geri dönüş](ROLLBACK_TR.md) için önce uygulamayı kapatıp kullanıcı verilerini yedekleyin. İlk denemede taşınabilir Windows klasörünü ayrı bir konuma açın. Belgelerdeki testler gerçek donanımda henüz çalıştırılmadı.
 
 ## Kısa tur
 
@@ -18,7 +18,7 @@ TV uygulaması HDMI oyun sesindeki konuşma kanalını kontrol edemez. Oyunda ay
 
 Bir sorun olursa oyun, sahne, çıkış, yaklaşık saat, beklenen ve duyulan sonucu yazın. Dublaj altında **Gelişmiş ses ayarları ve tanılama → Tanılama özetini kaydet** ile yerel özet alabilirsiniz. Hesap dosyalarını ve kişisel yedeklerinizi paylaşmayın.
 
-## #240 · PC ve PS5 arasında geçiş
+## #241 · PC ve PS5 arasında geçiş
 
 1. Türkçe yamalı PC oyununda altyazı alanını seçin. Türkçe OCR paketini kurun ve dublajı açın. **PC dublaj kaynağı** altında **Türkçe altyazıyı doğrudan seslendir** seçeneğini kullanın.
 2. İsimli, isimsiz, iki satıra taşmış ve hızlı değişen replikleri dinleyin. Kayıtlı karakter sesi, isimsiz replikte varsayılan ses ve tek okuma beklenir. İkinci bir altyazı görünmemeli.
