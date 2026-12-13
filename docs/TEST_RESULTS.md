@@ -65,3 +65,7 @@ Release derlemesi temiz. 988 .NET testi geçti, Windows gerektiren 4 test atland
 ## 232
 
 567 çekirdek testi geçti. Gecikme simülasyonunda ek tarama atlama, toparlanma, oturum sıfırlama ve zorunlu tarama sınandı.
+
+## 233
+
+569 çekirdek testi geçti. Rapor yüzdelikleri, bozuk ve eksik satırlar, bilinmeyen alanların ve kişi adlarının dışarı aktarılmaması doğrulandı.

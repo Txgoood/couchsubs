@@ -190,6 +190,23 @@ public partial class DubbingCard : UserControl
         Update(s => s with { Dubbing = s.Dubbing with { AutoGameLibrary = AutoGameLibrary.IsChecked == true } });
     }
 
+    private async void OnExportDiagnostics(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SaveFileDialog { Filter = "JSON (*.json)|*.json", FileName = "CouchSubs-tanilama.json" };
+        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+        try
+        {
+            string path = Path.Combine(Services.AppPaths.Data, "live-diagnostics.jsonl");
+            string version = typeof(DubbingCard).Assembly.GetName().Version?.ToString() ?? "dev";
+            var report = await Task.Run(() => DiagnosticSummary.Read(path, version));
+            await File.WriteAllTextAsync(dialog.FileName, report);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show("Tanılama özeti kaydedilemedi. Dosya izinlerini kontrol edip tekrar dene.");
+        }
+    }
+
     private void OnExportGame(object sender, RoutedEventArgs e)
     {
         if (controller is null) return;

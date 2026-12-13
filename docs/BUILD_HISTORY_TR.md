@@ -212,3 +212,7 @@ CPU ve DirectML ısınma süresi, işçi bellek kaydı, geçersiz ölçüm ve a�
 ## Build 232 — Windows 0.3.82 ve webOS 0.9.110
 
 Görüntü imzası kilit dışında hesaplanır. Art arda üç yavaş OCR okumasında ek büyütülmüş okuma sıklığı yarıya iner. Beş hızlı okumadan sonra normal sıklık geri gelir. Temel tarama değişmez.
+
+## Build 233 — Windows 0.3.83 ve webOS 0.9.111
+
+Gelişmiş ses ayarlarında yerel JSON tanılama özeti. İki günlük dosyasındaki izin verilen olaylar için p50, p95, en yüksek süre, örnek sayısı, ortalama güven ve farklı karakter sayısı. Serbest metinler, satır kimliği ve karakter adları dışarı aktarılmaz.
