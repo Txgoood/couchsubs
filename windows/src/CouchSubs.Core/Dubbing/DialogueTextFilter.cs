@@ -54,6 +54,72 @@ internal static partial class DialogueTextFilter
 
     [GeneratedRegex(@"^(?:(?:ana |yeni |yan |mevcut )?(?:gorev|hedef)(?:ler|i)?(?: tamamlandi| basarisiz| guncellendi)?|harita|envanter|ayarlar|ipucu|bilgi|kontroller|egitim|bildirim|odul|kalan sure)$")]
     private static partial Regex TurkishHeading();
+    [GeneratedRegex(@"(?:^| )(?:takip et|git|konus|bul|bekle|teslim et|bin|ayril|ulas|gir|cik|don|topla|kac|yok et|al|birak|kurtar|bulus|ara|sur|park et|kaybet|saklan)$")]
+    private static partial Regex TurkishAction();
+
+    // Run before SubtitleBlock chooses its anchor. Never let a HUD row become
+    // the stabilizer candidate or a continuation of a named turn.
+    internal static bool IsObjective(TextLine line, Reading reading, Frame frame, TextBox area)
+    {
+        var raw = line.Text.Trim();
+        if (raw.Length == 0 || raw[0] is '-' or '–' or '—' || SpeakerPrefix().IsMatch(raw)) return false;
+        var key = TurkishKey(raw);
+        if (key.Length > 85 || !TurkishAction().IsMatch(key) ||
+            raw.IndexOfAny([',', '?', '!', '…']) >= 0 || key.StartsWith("lutfen ")) return false;
+
+        var continuation = false;
+        var otherDialogue = false;
+        var separate = false;
+        for (int index = 0; index < reading.Lines.Count; index++)
+        {
+            var other = reading.Lines[index];
+            if (other == line || !(SpeakerPrefix().IsMatch(other.Text) || SubtitleStabilizer.EndsSentence(other.Text))) continue;
+            otherDialogue = true;
+            if (!SubtitleStabilizer.EndsSentence(other.Text) &&
+                index + 1 < reading.Lines.Count && reading.Lines[index + 1] == line)
+                continuation = true;
+            if (line.Box is { } b && other.Box is { } o)
+            {
+                var height = o.Bottom - o.Top;
+                separate |= b.Top - o.Bottom > height * .7 || o.Top - b.Bottom > height * .7 ||
+                    b.Bottom - b.Top < height * .8;
+            }
+        }
+        if (line.Box is { } box)
+        {
+            var screen = box.PlacedIn(area);
+            if (separate || screen.Top > .92 || HasHighlight(frame, box)) return true;
+        }
+        // A bare "Git!" or centered "Bekle" is also ordinary speech.
+        if (key.EndsWith(" takip et") && (raw.Contains('\'') || raw.Contains('’'))) return true;
+        if (continuation) return false;
+        if (SubtitleStabilizer.EndsSentence(raw)) return false;
+        return otherDialogue || key.Contains(' ') && (raw.Contains('\'') || raw.Contains('’') ||
+            key.EndsWith("takip et") || key.EndsWith("teslim et") ||
+            key is "araca bin" or "arabaya bin" or "bolgeden ayril" ||
+            key.EndsWith(" git") || key.EndsWith(" konus") || key.EndsWith(" bul") || key.EndsWith(" bekle"));
+    }
+
+    // Sample a bounded grid in the original BGRA crop, only for ambiguous commands.
+    private static bool HasHighlight(Frame frame, TextBox box)
+    {
+        var left = Math.Clamp((int)(box.Left * frame.Width), 0, frame.Width);
+        var right = Math.Clamp((int)(box.Right * frame.Width), 0, frame.Width);
+        var top = Math.Clamp((int)(box.Top * frame.Height), 0, frame.Height);
+        var bottom = Math.Clamp((int)(box.Bottom * frame.Height), 0, frame.Height);
+        int colored = 0, white = 0;
+        for (int y = top; y < bottom; y += Math.Max(1, (bottom - top) / 12))
+        for (int x = left; x < right; x += Math.Max(1, (right - left) / 64))
+        {
+            var i = y * frame.Stride + x * 4;
+            int b = frame.Pixels[i], g = frame.Pixels[i + 1], r = frame.Pixels[i + 2];
+            var min = Math.Min(r, Math.Min(g, b));
+            if (min > 190) white++;
+            else if (Math.Max(r, Math.Max(g, b)) >= 210 && min < 110) colored++;
+        }
+        return colored >= 6 && colored > white;
+    }
+
 
     public static bool IsTurkishInterface(string raw)
     {

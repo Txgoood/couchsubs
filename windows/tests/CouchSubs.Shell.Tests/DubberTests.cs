@@ -155,6 +155,28 @@ public class DubberTests
         Assert.Equal(0, audio.Stopped);
     }
 
+    [Fact]
+    public async Task DirectTimeoutReleasesQueueAndStopResetsDuplicateGuard()
+    {
+        var synth = new FakeSynth { Delay = TimeSpan.FromMilliseconds(350) };
+        var audio = new FakeAudio();
+        using var server = new SubtitleServer(0);
+        await using var dubber = new Dubber(new FakeModel(synth), audio, () => server, () => 8787,
+            action => action()) { Output = DubbingOutput.Computer, FinishCurrentLine = true };
+        var reply = new SpokenLine("Son.", "Son.") { DirectTurkish = true };
+        dubber.Speak([new SpokenLine("Eski.", "Eski.") {
+            DirectTurkish = true, PlayBeforeMs = Environment.TickCount64 + 150 }]);
+        dubber.Speak([reply]);
+        dubber.Speak([reply]);
+        await WaitUntil(() => audio.Played == 1);
+        Assert.Equal(1, dubber.SuppressedDuplicates);
+        Assert.Equal("son.", synth.Calls.Last().Text);
+        dubber.Stop();
+        dubber.Speak([reply]);
+        await WaitUntil(() => audio.Played == 2);
+        Assert.Equal(0, dubber.SuppressedDuplicates);
+    }
+
     private static async Task WaitUntil(Func<bool> condition)
     {
         var deadline = DateTime.UtcNow.AddSeconds(5);

@@ -123,9 +123,61 @@ internal sealed class FakeSender : ISubtitleSender
 public class SubtitlePipelineTests
 {
     [Theory]
+    [InlineData("Moses'ı takip et")]
+    [InlineData("Moses’la konuş")]
+    [InlineData("Limana git")]
+    [InlineData("Çantayı bul")]
+    [InlineData("Burada bekle")]
+    [InlineData("Paketi teslim et")]
+    [InlineData("Araca bin")]
+    [InlineData("Bölgeden ayrıl")]
+    public async Task PersistentObjectiveNeverEntersDirectSpeech(string hud)
+    {
+        const string body = "sadece vaktime değecek olanları getirdiğinden emin olmalısın.";
+        var a = "Moses: " + body + "\n" + hud;
+        var b = hud + "\nÇok geç kaldık.";
+        var pipeline = new SubtitlePipeline(new FakeReader(hud, hud, a, a, hud, b, b),
+            new GatedTranslator(), new FakeSender()) { SpeakTurkishCaptionsDirectly = true };
+        var spoken = new List<SpokenLine>();
+        pipeline.SpeechReady += (lines, _) => spoken.AddRange(lines);
+        await Run(pipeline, 7);
+        Assert.Equal(new[] { body, "Çok geç kaldık." }, spoken.Select(line => line.Turkish));
+        Assert.Equal("Moses", spoken[0].Speaker);
+        Assert.Null(spoken[1].Speaker);
+    }
+
+    [Fact]
+    public void ColorAndGeometryDisambiguateBareCommands()
+    {
+        var frame = Frame.Blank(80, 40);
+        var area = new TextBox(0, 0, 1, 1);
+        var line = new TextLine("Bekle", new TextBox(.4, .7, .6, .8));
+        Assert.False(DialogueTextFilter.IsObjective(line, new Reading([line]), frame, area));
+        var low = line with { Box = new TextBox(.4, .94, .6, .98) };
+        Assert.True(DialogueTextFilter.IsObjective(low, new Reading([low]), frame, area));
+        for (int i = 0; i < frame.Pixels.Length; i += 4)
+            frame.Pixels[i + 1] = frame.Pixels[i + 2] = 255;
+        Assert.True(DialogueTextFilter.IsObjective(line, new Reading([line]), frame, area));
+        var named = line with { Text = "Moses: Bekle" };
+        Assert.False(DialogueTextFilter.IsObjective(named, new Reading([named]), frame, area));
+    }
+
+    [Fact]
+    public void DirectEstimateAccountsForSuffixesAndIsBounded()
+    {
+        const string text = "Gelebileceklerimizi";
+        Assert.True(LiveDialogueFit.EstimateTurkishEnd(text, 0) > LiveDialogueFit.EstimateSourceEnd(text, 0));
+        Assert.Equal(8100L, LiveDialogueFit.EstimateTurkishEnd(new string('a', 200), 100));
+    }
+
+    [Theory]
     [InlineData("LUCIA: Çok geç kaldık.", "LUCIA", "Çok geç kaldık.")]
     [InlineData("Ayşe :Korkma.", "Ayşe", "Korkma.")]
     [InlineData("Ayşe: Haritayı aç!", "Ayşe", "Haritayı aç!")]
+    [InlineData("Moses: Lütfen hemen\naraca bin", "Moses", "Lütfen hemen araca bin")]
+    [InlineData("Moses: Araca bin", "Moses", "Araca bin")]
+    [InlineData("Moses: Moses’ı takip et!", "Moses", "Moses’ı takip et!")]
+    [InlineData("Bekle!", null, "Bekle!")]
     [InlineData("Dur", null, "Dur")]
     [InlineData("Çok geç kaldık", null, "Çok geç kaldık")]
     [InlineData("İpek：Buradan\nçıkmamız gerek.", "İpek", "Buradan çıkmamız gerek.")]

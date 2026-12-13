@@ -294,13 +294,14 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
         {
             if (disposed) return;
             var submittedMs = Environment.TickCount64;
-            if (SmartTiming && !timingPolicy.Accept(lines, submittedMs))
+            if ((SmartTiming || FinishCurrentLine && lines[0].DirectTurkish) && !timingPolicy.Accept(lines, submittedMs))
                 return;
             if (!FinishCurrentLine || !pcDialogueWorking)
             {
                 droppedLines += queue.Count;
                 queue.Clear();
             }
+            if (FinishCurrentLine) PruneExpiredDirect(submittedMs);
             foreach (var line in lines) queue.Add(new(line, null, submittedMs, canStart));
             while (queue.Count > Backlog)
             {
@@ -575,10 +576,24 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
         return null;
     }
 
+    private void PruneExpiredDirect(long now)
+    {
+        for (var i = queue.Count - 1; i >= 0; i--)
+        {
+            var item = queue[i];
+            if (!item.Line.DirectTurkish || now <= PcDeadline(item.Line, item.SubmittedMs)) continue;
+            queue.RemoveAt(i);
+            Interlocked.Increment(ref lateLines);
+            RecordPcDrop(item.Line, now - item.SubmittedMs, "expired_before_synthesis");
+        }
+    }
+
     // Called with gate held, so the deadline belongs to the exact turn being dequeued.
     private void PrepareNext(int number)
     {
-        if (preparedDuringPlayback is not null || queue.Count == 0) return;
+        if (preparedDuringPlayback is not null) return;
+        PruneExpiredDirect(Environment.TickCount64);
+        if (queue.Count == 0) return;
         var pending = queue[0];
         if (Next(number) is { } task)
             preparedDuringPlayback = new(task, PcDeadline(pending.Line, pending.SubmittedMs));
@@ -668,6 +683,9 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
         {
             try
             {
+                if (FinishCurrentLine && line.DirectTurkish && preview is null)
+                    operationCancellation.CancelAfter((int)Math.Clamp(
+                        PcDeadline(line, submittedMs) - Environment.TickCount64, 0, PcQueueBudgetMilliseconds));
                 var token = operationCancellation.Token;
                 var timer = Stopwatch.StartNew();
                 var result = (await engine.SynthesizeAsync(text, url, token)).Tightened()
@@ -738,7 +756,11 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
             }
             catch (OperationCanceledException) when (operationCancellation.IsCancellationRequested)
             {
-                // Outdated dialogue cancelled by a newer subtitle: not a user error.
+                if (line.DirectTurkish && number == Generation && FinishCurrentLine)
+                {
+                    Interlocked.Increment(ref lateLines);
+                    RecordPcDrop(line, Environment.TickCount64 - submittedMs, "synthesis_timeout");
+                }
                 return null;
             }
             // Motor ne olursa olsun (pocket-tts, Windows sesi) bir cümlenin hatası dublajı durdurmaz.

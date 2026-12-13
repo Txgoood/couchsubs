@@ -104,6 +104,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
     private async Task ProcessFrameAsync(Frame frame, CropRegion region, bool cropped)
     {
         var capturedAt = Environment.TickCount64;
+        Frame ocrFrame = frame;
         int readSession;
         lock (gate) readSession = session;
         // Yazı tanıma uzun sürebilir; çağıranı (arayüzü) bekletmemek için iş parçacığı havuzunda yapılır.
@@ -112,6 +113,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
             try
             {
                 var area = cropped ? frame : RegionCropper.Crop(frame, region);
+                ocrFrame = area;
                 var signature = RegionCropper.Signature(area);
                 ReadPlan plan;
                 lock (gate)
@@ -162,7 +164,8 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
         // Prefer a real subtitle when gameplay instructions share the crop.
         // An isolated instruction may still be shown visually.
         var dialogue = new Reading(cleaned.Lines.Where(line => !DialogueTextFilter.IsInterface(line.Text) &&
-            (!SpeakTurkishCaptionsDirectly || !DialogueTextFilter.IsTurkishInterface(line.Text)) &&
+            (!SpeakTurkishCaptionsDirectly || (!DialogueTextFilter.IsTurkishInterface(line.Text) &&
+                !DialogueTextFilter.IsObjective(line, cleaned, ocrFrame, area))) &&
             ((ShowInterfaceFallback && !SpeakTurkishCaptionsDirectly) || !DialogueTextFilter.IsPositionedInterface(line, area)))).SubtitleBlock(area);
 
         lock (gate)
@@ -436,10 +439,14 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
         }).ToArray(), canStart);
     }
 
+    private long EstimateEnd(string text, long observed) => SpeakTurkishCaptionsDirectly
+        ? LiveDialogueFit.EstimateTurkishEnd(text, observed)
+        : LiveDialogueFit.EstimateSourceEnd(text, observed);
+
     private long[]? EstimateCaptionTurnEnds(string source, IReadOnlyList<SpokenLine> spoken, long observed)
     {
         if (spoken.Count == 1)
-            return [LiveDialogueFit.EstimateSourceEnd(spoken[0].English, observed)];
+            return [EstimateEnd(spoken[0].English, observed)];
         if (spoken.Count is < 2 or > DialogueBacklog) return null;
 
         // Require one explicitly labelled source line per translated turn. Lines
@@ -454,7 +461,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
             if (speaker is null || !string.Equals(speaker, TimingSpeakerKey(spoken[i].Speaker), StringComparison.OrdinalIgnoreCase) ||
                 (i > 0 && string.Equals(speaker, TimingSpeakerKey(captions[i - 1].Speaker), StringComparison.OrdinalIgnoreCase)))
                 return null;
-            durations[i] = LiveDialogueFit.EstimateSourceEnd(captions[i].English, 0);
+            durations[i] = EstimateEnd(captions[i].English, 0);
         }
 
         // Estimate separate consecutive slots, not acoustic boundaries. A single

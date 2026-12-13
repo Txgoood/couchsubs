@@ -57,6 +57,15 @@ public static class LiveDialogueFit
         return budget >= Math.Max(MinimumRetryBudgetMs, previousSynthesisMs + OutputReserveMs + 100);
     }
 
+    // Turkish suffixes can add several syllables without adding word breaks.
+    public static long EstimateTurkishEnd(string text, long observedMs)
+    {
+        var syllables = text.Count(c => "aeıioöuüAEIİOÖUÜ".Contains(c));
+        var pauses = Math.Min(4, text.Count(c => c is ',' or '…'));
+        var duration = 650L + syllables * 175L + pauses * 130L;
+        return Math.Max(EstimateSourceEnd(text, observedMs), observedMs + Math.Min(8000L, duration));
+    }
+
     public static long EstimateSourceEnd(string english, long observedMs)
     {
         var words = english.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
