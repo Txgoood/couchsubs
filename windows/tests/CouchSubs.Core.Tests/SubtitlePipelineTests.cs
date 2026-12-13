@@ -513,6 +513,26 @@ public class SubtitlePipelineTests
         Assert.Null(observed[4].Name);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task NamedTurnCanBeMatchedAfterFastTranslationWithoutEarlyEnrollment(bool queued)
+    {
+        const string line = "Elyndra: It should be around the corner.";
+        var pipeline = new SubtitlePipeline(new FakeReader(line, line, line), new DistinctTranslator(), new FakeSender())
+        {
+            KnownSpeaker = name => name == "Elyndra", KeepPendingDialogue = queued
+        };
+        var observed = new List<(string? Name, int Id)>();
+        var spoken = new List<CouchSubs.Core.Dubbing.SpokenLine>();
+        pipeline.SpeakerObservation = (name, id, _) => observed.Add((name, id));
+        pipeline.SpeechReady += (lines, _) => spoken.AddRange(lines);
+        await Run(pipeline, 3);
+        Assert.Null(observed[0].Name);
+        Assert.Equal("ELYNDRA", observed[1].Name);
+        Assert.Equal(observed[1].Id, Assert.Single(spoken).OriginalTurn);
+    }
+
     private sealed class DistinctTranslator : ITextTranslator
     {
         public const string Target = "Türkçe deneme çıktısı.";

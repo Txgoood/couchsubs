@@ -224,3 +224,7 @@ Tek düğmeyle dengeli konuşma ayarı. Çıkış, seçili oyun, karakter profil
 ## Build 235 — Windows 0.3.85 ve webOS 0.9.113
 
 Paketlere gizlilik, lisans ve [geri dönüş](ROLLBACK_TR.md) belgeleri eklendi. Paketleme iş akışı dosya bazlı SHA-256 üretir. Kod imzalama sertifikası sağlanmadı. 3D-Speaker ağırlıklarının yeniden dağıtım şartları yayın öncesinde ayrıca doğrulanmalıdır.
+
+## Build 236 — Windows 0.3.86 ve webOS 0.9.114
+
+Hızlı OCR sırasında replik numarası ayrılır. İsim ancak ikinci gözlemle doğrulanır. Sentez biterken hazır olan duygu sonucu aynı repliğin ses zarfına uygulanabilir. İkinci sentez istenmez.

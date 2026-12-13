@@ -655,6 +655,19 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                 var timer = Stopwatch.StartNew();
                 var result = (await engine.SynthesizeAsync(text, url, token)).Tightened()
                     .WithVoiceRate(voice.PlaybackRate()).SoftEdges();
+                // The classifier can finish while TTS runs. Use only a matching envelope
+                // at this point, without re-synthesizing or delaying the pending line.
+                if (delivery is null && number == Generation && preview is null && !line.IdentifiedByAudio &&
+                    Engine != DubbingEngine.Fast && EmotionMode is DubbingEmotionMode.Acoustic or DubbingEmotionMode.Neural &&
+                    line.OriginalTurn is int lateTurn && OriginalEmotionPolicy.CueKey(line.Speaker) is { } lateName)
+                {
+                    var at = Environment.TickCount64;
+                    var latest = OriginalEmotionFor?.Invoke(lateName, lateTurn, at);
+                    delivery = OriginalEmotionDelivery.Resolve(line, latest, at);
+                    if (delivery is not null)
+                        LiveDiagnostics.Record("dubbing.late_emotion_envelope", source: latest!.Emotion,
+                            score: latest.Score, character: latest.Character, line: line.DiagnosticId);
+                }
                 if (delivery is { } style) result = OriginalEmotionDelivery.ApplyEnvelope(result, style);
                 if (preview is null && FinishCurrentLine && Output == DubbingOutput.Computer &&
                     line.EstimatedSourceEndMs is { } sourceEnd && number == Generation)

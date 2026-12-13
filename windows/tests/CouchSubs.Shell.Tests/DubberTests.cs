@@ -8,6 +8,28 @@ namespace CouchSubs.Shell.Tests;
 
 public class DubberTests
 {
+    [Fact]
+    public async Task LateEmotionReusesSynthesisAndOnlyChangesEnvelope()
+    {
+        bool started = false;
+        var synth = new FakeSynth { SynthesisStarted = _ => started = true };
+        var audio = new FakeAudio();
+        using var server = new SubtitleServer(0);
+        await using var dubber = new Dubber(new FakeModel(synth), audio, () => server, () => 8787,
+            action => action()) { Output = DubbingOutput.Computer, EmotionMode = DubbingEmotionMode.Acoustic };
+        int calls = 0;
+        dubber.OriginalEmotionFor = (name, turn, at) =>
+        {
+            calls++;
+            return started ? new(name, turn, 1, "sad", .99f, at) : null;
+        };
+        dubber.Speak([new("I see.", "Anlıyorum.", "Elyndra") { OriginalTurn = 34 }]);
+        await WaitUntil(() => audio.Played == 1);
+        Assert.Equal(2, calls);
+        Assert.Single(synth.Calls);
+        Assert.NotEmpty(audio.LastWav);
+    }
+
     private sealed class FakeSynth : ISpeechSynthesizer
     {
         public List<(string Text, Uri Voice)> Calls { get; } = [];

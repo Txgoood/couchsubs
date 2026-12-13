@@ -77,3 +77,7 @@ Release derlemesi temiz. 988 .NET testi geçti, Windows gerektiren 4 test atland
 ## 235
 
 İki paket testi, TV protokol testi, 194 yerelleştirme anahtarı, Zsh sözdizimi ve iş akışı YAML kontrolü başarılı. Paket üretimi GitHub Windows işinde doğrulanacak.
+
+## 236
+
+İlk koşuda TV kurulum testindeki 200 ms sanal bekleme sınırı aşıldı. Testte zamanlayıcı beklemesi kaldırıldı ve üç sürüm sorgusu doğrulandı. Üretim süresi aynı. Tekrar koşulan 571 çekirdek testi ve kalan paketlerle toplam 1.020 .NET testi geçti, 4 Windows testi atlandı. 17 Python testi ve TV protokol testi geçti. İki saatlik testin sonucu ayrı kaydedilecek.

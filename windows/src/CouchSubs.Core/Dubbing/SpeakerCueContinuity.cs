@@ -11,6 +11,11 @@ internal sealed class SpeakerCueContinuity
     private bool confirmed;
     private string? candidate;
 
+    // A fast translation may dispatch before the second confirming OCR frame.
+    // Reserve the turn number without exposing an unconfirmed name to the worker.
+    internal int? PendingId(string? label) =>
+        label is not null && label == name && candidate is null && cueId > 0 ? cueId : null;
+
     public (string? Name, int Id) Observe(string text, long now, Func<string, bool>? known = null)
     {
         var speaker = SubtitleDialogue.SingleCatalogSpeaker(text, known);

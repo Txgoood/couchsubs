@@ -86,7 +86,10 @@ public class DevModeInstallerTests
         };
         var package = Package();
         var remote = "/media/developer/temp/" + Path.GetFileName(package);
-        await Installer(shell).InstallAsync(package, "0.6.1");
+        // This test asserts the exact poll sequence, independent of thread pool scheduling.
+        await new DevModeInstaller(shell, pollInterval: TimeSpan.Zero, verifyTimeout: TimeSpan.FromSeconds(5))
+            .InstallAsync(package, "0.6.1");
+        Assert.Equal(3, reads);
         Assert.Equal(package, shell.Calls[0].Input);
         // ares-install gibi: paket kendi adıyla yüklenir, eski CouchSubs paketleri önce silinir.
         Assert.Contains($"cat > '{remote}'", shell.Calls[0].Command);

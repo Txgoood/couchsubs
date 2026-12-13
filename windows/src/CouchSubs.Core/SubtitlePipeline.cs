@@ -214,9 +214,10 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
                     latestTranslation = tokenSource;
                     var number = ++lastRequested;
                     var requestSpeech = speechEligible && !alreadyDispatched;
-                    int? originalTurn = requestSpeech && cue.Name is not null && cue.Id > 0 &&
-                        SubtitleDialogue.SingleCatalogSpeaker(action.Text!, KnownSpeaker) == cue.Name &&
-                        DialogueOcr.IsSameTurn(action.Text!, dialogue.Text) ? cue.Id : null;
+                    int? originalTurn = requestSpeech && SpeakerObservation is not null &&
+                        DialogueOcr.IsSameTurn(action.Text!, dialogue.Text)
+                        ? speakerCue.PendingId(SubtitleDialogue.SingleCatalogSpeaker(action.Text!, KnownSpeaker))
+                        : null;
                     if (requestSpeech)
                     {
                         lastSpeechRequested = number;
