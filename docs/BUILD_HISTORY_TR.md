@@ -236,3 +236,11 @@ Yalıtılmış konuşmacı işçisinin hata sayacı oturum bazlı. Kapanış do�
 ## Build 238 — Windows 0.3.88 ve webOS 0.9.116
 
 Oyun bazlı telaffuz sözlüğü ve karakter yedeği, son replikte ses seçiminin kaynağı, çoklu konuşmacı güvenliği ayarı ve [PS5 kontrol listesi](PS5_USER_TESTS.md). Deneysel yerel konuşmacı analizi yalnız yalıtılmış işçi hazırsa seçilebilir. Bu bir geliştirme adayıdır.
+
+## Build #239 · Windows v0.3.89 / webOS v0.9.117
+
+[872b10b](https://github.com/Txgoood/couchsubs/commit/872b10b) doğrudan #238 üzerine geldi. PC oyun profiline göre Türkçe OCR ve doğrudan dublaj eklendi. [Windows](https://github.com/Txgoood/couchsubs/actions/runs/49077597258) ve [Android TV](https://github.com/Txgoood/couchsubs/actions/runs/49077597328) geçti.
+
+## Build #240 · Windows v0.3.90 / webOS v0.9.118
+
+Türkçe replikler çeviri ve ekran katmanına uğramadan ses sırasına aktarılıyor. Türkçe duygu ipuçları, isim ve satır kayması, kısa replikler, arayüz ayrımı ve oyun geçişleri için regresyon kapsamı genişletildi. macOS testinde Xcode kaynaklarını hazırlama ve gerçek TTS denemesi eklendi.

@@ -605,7 +605,7 @@ public partial class DubbingCard : UserControl
         Update(s =>
         {
             var game = GameCastLibrary.Normalize(s.Dubbing.ActiveGame);
-            var games = s.Dubbing.DirectTurkishCaptionGames.Where(name =>
+            var games = (s.Dubbing.DirectTurkishCaptionGames ?? []).Where(name =>
                 !string.Equals(name, game, StringComparison.OrdinalIgnoreCase));
             if (PcCaptionMode.SelectedIndex == 1) games = games.Append(game);
             return s with { Dubbing = s.Dubbing with { DirectTurkishCaptionGames = games.ToArray() } };

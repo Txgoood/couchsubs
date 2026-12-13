@@ -17,3 +17,11 @@ Windows 0.3.88 ve webOS 0.9.116 aynı derlemeye aittir. [Geri dönüş](ROLLBACK
 TV uygulaması HDMI oyun sesindeki konuşma kanalını kontrol edemez. Oyunda ayrı diyalog ayarı varsa müzik ve efektleri koruyarak diyalog seviyesini azaltabilirsiniz. PULSE 3D yolunda da otomatik konuşma ayrıştırma doğrulanmadığı için etkin değildir.
 
 Bir sorun olursa oyun, sahne, çıkış, yaklaşık saat, beklenen ve duyulan sonucu yazın. Dublaj altında **Gelişmiş ses ayarları ve tanılama → Tanılama özetini kaydet** ile yerel özet alabilirsiniz. Hesap dosyalarını ve kişisel yedeklerinizi paylaşmayın.
+
+## #240 · PC ve PS5 arasında geçiş
+
+1. Türkçe yamalı PC oyununda altyazı alanını seçin. Türkçe OCR paketini kurun ve dublajı açın. **PC dublaj kaynağı** altında **Türkçe altyazıyı doğrudan seslendir** seçeneğini kullanın.
+2. İsimli, isimsiz, iki satıra taşmış ve hızlı değişen replikleri dinleyin. Kayıtlı karakter sesi, isimsiz replikte varsayılan ses ve tek okuma beklenir. İkinci bir altyazı görünmemeli.
+3. Harita, görev ve ayar ekranlarını açın. Kısayolları deneyin. Çeviri, menü seslendirmesi ve eski repliğin tekrarı olmamalı.
+4. Replik sürerken başka profile geçin. Ardından **Çevir ve seslendir** seçin. Eski ses durmalı, önceki kaynak dil ve ekran çevirisi tercihleri geri gelmeli.
+5. PS5 oturumunu açın. Normal çeviri, karakter takibi ve önceden seçili ses çıkışını kontrol edin. Hata olursa oyun, çıkış, sahne zamanı, ekrandaki yazı ve duyulan sesi kaydedin.

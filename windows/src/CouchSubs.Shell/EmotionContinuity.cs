@@ -14,10 +14,15 @@ public sealed class EmotionContinuity(Func<DateTimeOffset>? clock = null)
         new(StringComparer.OrdinalIgnoreCase);
     private readonly Func<DateTimeOffset> now = clock ?? (() => DateTimeOffset.UtcNow);
 
+    public void Reset()
+    {
+        lock (gate) memory.Clear();
+    }
+
     public SpeechEmotion? Resolve(SpokenLine line, DubbingEmotionMode mode, bool allowAcousticCarry = true)
     {
         if (mode == DubbingEmotionMode.Off) return null;
-        var guess = SpeechEmotions.Guess(line.English);
+        var guess = SpeechEmotions.GuessFor(line);
 
         var speaker = line.Speaker?.Trim();
         if (string.IsNullOrEmpty(speaker)) return Punctuated(guess, line.English, mode);

@@ -128,6 +128,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: ${{ startsWith(github.ref, 'refs/heads/feat/windows-') && 14 || 0 }}
           name: couchsubs-native
           path: build/native/couchsubs_native.dll
           if-no-files-found: error
@@ -239,6 +240,7 @@ jobs:
       # Always expose the standalone IPK separately from the Windows EXE artifact.
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: ${{ startsWith(github.ref, 'refs/heads/feat/windows-') && 14 || 0 }}
           name: ${{ steps.paired-version.outputs.webos-artifact }}
           path: dist/tv-app/*.ipk
           if-no-files-found: error
@@ -315,6 +317,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Emotion model validation failed" }
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: ${{ startsWith(github.ref, 'refs/heads/feat/windows-') && 14 || 0 }}
           name: couchsubs-emotion-test-report
           path: emotion-test-report.json
 
@@ -388,12 +391,14 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: ${{ startsWith(github.ref, 'refs/heads/feat/windows-') && 14 || 0 }}
           name: couchsubs-checksums
           path: package-sha256.json
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: ${{ startsWith(github.ref, 'refs/heads/feat/windows-') && 14 || 0 }}
           name: couchsubs-windows-installer
           path: installer/*
           if-no-files-found: error
@@ -408,6 +413,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: ${{ startsWith(github.ref, 'refs/heads/feat/windows-') && 14 || 0 }}
           name: couchsubs-windows
           path: publish/CouchSubs
           if-no-files-found: error
@@ -438,6 +444,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
+          retention-days: 7
           name: couchsubs-screens
           path: screens
           if-no-files-found: warn

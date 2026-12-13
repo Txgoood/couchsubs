@@ -11,6 +11,7 @@ namespace CouchSubs.Core.Dubbing;
 /// <param name="NewTurn">Diyalog tiresiyle başlayan yeni konuşma: etiketsiz satırlarda konuşan değişti demektir.</param>
 public sealed record SpokenLine(string English, string Turkish, string? Speaker = null, bool NewTurn = false)
 {
+    public bool DirectTurkish { get; init; }
     public bool ForceNarrator { get; init; }
     public bool IdentifiedByAudio { get; init; }
     public int? OriginalTurn { get; init; }
@@ -102,6 +103,24 @@ public static class SpeechEmotions
         SpeechEmotion.Surprised => "şaşkın",
         _ => "sakin",
     };
+
+    public static SpeechEmotion? GuessFor(SpokenLine line)
+    {
+        if (!line.DirectTurkish) return Guess(line.English);
+        var text = line.Turkish;
+        var words = " " + TextMatch.Normalize(text.Replace('İ', 'i').Replace('I', 'ı')) + " ";
+        bool Has(string phrase) => words.Contains(" " + phrase + " ", StringComparison.Ordinal);
+        if (Has("çok üzgünüm") || Has("özür dilerim") || Has("beni affet") ||
+            Has("onu kaybettik") || Has("çok özledim")) return SpeechEmotion.Sad;
+        if (Has("sakin ol") || Has("korkma") || Has("endişelenme") || Has("derin nefes al"))
+            return SpeechEmotion.Calm;
+        if (!text.Contains('!')) return null;
+        if (Has("inanamıyorum") || Has("imkânsız") || Has("imkansız") || text.Contains("?!") || text.Contains("!?"))
+            return SpeechEmotion.Surprised;
+        if (Has("başardık") || Has("yaşasın") || Has("harikasın") || Has("çok mutluyum")) return SpeechEmotion.Happy;
+        if (Has("yeter") || Has("defol") || Has("kes sesini") || Has("lanet olsun")) return SpeechEmotion.Angry;
+        return null;
+    }
 
     private static readonly string[] Sad =
     [

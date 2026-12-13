@@ -468,6 +468,37 @@ public class AppControllerTests
     }
 
     [Fact]
+    public async Task RunningPcSwitchesOcrWithoutChangingStoredLanguageOrUsingEnglishFallback()
+    {
+        var services = new FakeServices { HasOcrPack = false };
+        var settings = new MemorySettings();
+        settings.Save(new UserSettings
+        {
+            Source = GameSource.Pc, AutoWorldText = true, SourceLanguage = "en",
+            Dubbing = new() { ActiveGame = "Bir", DirectTurkishCaptionGames = ["Bir", "İki"] }
+        });
+        using var controller = Make(services: services, settings: settings);
+        await controller.StartAsync();
+        Assert.True(controller.IsRunning);
+        Assert.True(controller.OcrMissing);
+        Assert.Empty(services.ReaderLanguages);
+        services.HasOcrPack = true;
+        void Switch(string game) => controller.Settings = controller.Settings with
+        {
+            Dubbing = controller.Settings.Dubbing with { ActiveGame = game }
+        };
+        Switch("İki");
+        Assert.False(controller.OcrMissing);
+        Assert.Equal(["tr"], services.ReaderLanguages);
+        Switch("Üç");
+        Assert.Equal(["tr", "en", "en"], services.ReaderLanguages);
+        Switch("Bir");
+        Assert.Equal(["tr", "en", "en", "tr"], services.ReaderLanguages);
+        Assert.Equal("en", controller.Settings.SourceLanguage);
+        Assert.True(controller.Settings.AutoWorldText);
+    }
+
+    [Fact]
     public async Task PcModeCapturesSelectedMonitorWithoutOpeningPs5Stream()
     {
         var services = new FakeServices();

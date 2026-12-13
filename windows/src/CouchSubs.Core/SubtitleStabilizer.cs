@@ -33,7 +33,7 @@ public sealed class SubtitleStabilizer(double similarity = 0.85, int stableFrame
     private int frameNumber;
     private int recentSentFrame;
 
-    public StabilizerAction Feed(string rawText)
+    public StabilizerAction Feed(string rawText, bool distinguishSpeakers = false)
     {
         frameNumber++;
         var text = TextMatch.Normalize(rawText);
@@ -65,7 +65,9 @@ public sealed class SubtitleStabilizer(double similarity = 0.85, int stableFrame
         }
 
         emptyCount = 0;
-        if (TextMatch.IsSimilar(text, candidate, similarity))
+        var differentSpeaker = distinguishSpeakers && label.Length > 0 && sentLabel.Length > 0 && label != sentLabel;
+        if (TextMatch.IsSimilar(text, candidate, similarity) &&
+            !(differentSpeaker && !candidate.StartsWith(label + " ", StringComparison.Ordinal)))
         {
             candidateCount++;
         }
@@ -78,10 +80,10 @@ public sealed class SubtitleStabilizer(double similarity = 0.85, int stableFrame
         // Noktalamayla biten satır zaten tamamdır; hızlı konuşmada beklemeden ilk karede gider.
         var ready = candidateCount == stableFrames || (candidateCount == 1 && EndsSentence(rawText));
         // Gönderilenin gürültülü yeniden okuması yeni satır değildir; TV'de aynı cümle iki kez görünmesin.
-        if (!ready || TextMatch.IsSimilar(text, sent, similarity) || TextMatch.IsSameSubtitle(text, sent)) return StabilizerAction.None;
+        if (!ready || !differentSpeaker && (TextMatch.IsSimilar(text, sent, similarity) || TextMatch.IsSameSubtitle(text, sent))) return StabilizerAction.None;
         // An OCR dropout can clear the TV subtitle although the English words
         // remain visible. Do not translate or dub the same sentence again.
-        if (recentSent.Length > 0 && frameNumber - recentSentFrame <= repeatGuardFrames &&
+        if (!differentSpeaker && recentSent.Length > 0 && frameNumber - recentSentFrame <= repeatGuardFrames &&
             (TextMatch.IsSimilar(text, recentSent, similarity) || TextMatch.IsSameSubtitle(text, recentSent)))
         {
             // Retain the same identity until an actually different subtitle arrives.

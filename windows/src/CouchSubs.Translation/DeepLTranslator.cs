@@ -82,7 +82,8 @@ public sealed class DeepLTranslator : ITextTranslator
                 await Task.WhenAny(online, Task.Delay(LocalHeadStart, budget.Token)).ConfigureAwait(false) != online)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                pendingLocal = FallbackAsync(text, localWork.Token);
+                if (!online.IsCompleted && !budget.IsCancellationRequested)
+                    pendingLocal = FallbackAsync(text, localWork.Token);
             }
             translated = await online.ConfigureAwait(false);
             if (sources.Count != 0) _availability.ReportSuccess();

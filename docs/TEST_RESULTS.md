@@ -89,3 +89,11 @@ Tam çözüm temiz derlendi, tek koşuda 1.020 .NET testi geçti ve 4 Windows te
 ## 238 · Test adayı
 
 Windows çözümü .NET 10.0.405 ile Linux üzerinde Release olarak uyarısız derlendi. Çekirdek 571, Remote Play 31, Shell 283, çeviri 115 ve TV kurulum 27 olmak üzere toplam 1.027 test geçti. Windows yerel DLL gerektiren 4 Remote Play testi Linux'ta atlandı. Gerçek OPUS-MT, Silero ve Sherpa modelleri kullanıldı. Son replik özetinin eklenmesi ardından 283 Shell testi tekrar geçti. PS5 ve TV donanımı kapsam dışı.
+
+## Build 239 → 240
+
+#239 yerel başlangıç ölçümünde 1.034 .NET testi geçti. #240 son Release çalışmasında 0 uyarı, 0 hata ve 1.057 başarılı test var. Core 598, Remote Play 31, Shell 286, Translation 115, TV kurulum 27. Yerel Windows DLL kullanan 4 test Linux'ta atlandı. Python 17/17, TV ses ve olay testleri, JS sözdizimi ve 194 Türkçe metin kontrolü geçti.
+
+Bir ara çalışmada sahte DeepL isteğinin iptal süresi ile zaman aşımı yarışı yakalandı. İlk HTTP gönderiminde doğrudan iptal edilen test 5 kez art arda ve son tam grupta geçti. Çevrimiçi işlem bitmişse veya süresi dolmuşsa gereksiz paralel yerel iş başlatılmıyor. Gerçek DeepL hizmetine istek yapılmadı.
+
+Türkçe senaryolarında OCR çıktıları taklit edildi. Eksik dil paketi, çalışan PC oturumunda profil ve dil geçişi, ekran çevirisi engeli, etiketin alt satıra taşması, aynı repliği söyleyen farklı kişiler, varsayılan ses, arayüz ve duygu ipuçları sınandı. Gerçek Windows OCR, PC oyunu ve PS5 için [cihaz listesi](PS5_USER_TESTS.md) geçerlidir.

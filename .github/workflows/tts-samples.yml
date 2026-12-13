@@ -16,21 +16,10 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: pocket-tts programı
-        run: ./scripts/fetch-pocket-tts.sh mac
+        run: bash scripts/fetch-pocket-tts.sh mac
 
       - name: Model
-        run: |
-          python3 - <<'EOF'
-          import re, subprocess
-          src = open('core/Sources/CouchSubsCore/Dubbing/DubbingModel.swift').read()
-          rev = re.search(r'revision = "([0-9a-f]+)"', src).group(1)
-          for name, sha in re.findall(r'File\(name: "([^"]+)", bytes: [\d_]+, sha256: "([0-9a-f]+)"\)', src):
-              url = f'https://huggingface.co/wite-tech/pocket-tts-turkish/resolve/{rev}/{name}'
-              subprocess.run(['curl', '-sfL', '--create-dirs', '-o', f'model/{name}', url], check=True)
-              out = subprocess.run(['shasum', '-a', '256', f'model/{name}'], capture_output=True, text=True, check=True).stdout
-              assert out.split()[0] == sha, name
-          print('model hazır')
-          EOF
+        run: python3 scripts/test-tts-model.py
 
       - name: Seslendir
         working-directory: core

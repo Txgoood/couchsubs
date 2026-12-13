@@ -33,7 +33,7 @@ public sealed class ExpressiveTurnPlanner
                 previous.Clear();
         }
         var english = line.English.Trim();
-        var lexical = SpeechEmotions.Guess(english);
+        var lexical = SpeechEmotions.GuessFor(line);
 
         // Strong lexical evidence takes precedence over stale/mixed estimates.
         if (lexical is { } explicitEmotion)

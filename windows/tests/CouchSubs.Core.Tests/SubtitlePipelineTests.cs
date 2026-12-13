@@ -124,6 +124,11 @@ public class SubtitlePipelineTests
 {
     [Theory]
     [InlineData("LUCIA: Çok geç kaldık.", "LUCIA", "Çok geç kaldık.")]
+    [InlineData("Ayşe :Korkma.", "Ayşe", "Korkma.")]
+    [InlineData("Ayşe: Haritayı aç!", "Ayşe", "Haritayı aç!")]
+    [InlineData("Dur", null, "Dur")]
+    [InlineData("Çok geç kaldık", null, "Çok geç kaldık")]
+    [InlineData("İpek：Buradan\nçıkmamız gerek.", "İpek", "Buradan çıkmamız gerek.")]
     [InlineData("- Çok geç kaldık.", null, "Çok geç kaldık.")]
     [InlineData("Çok geç kaldık.", null, "Çok geç kaldık.")]
     public async Task DirectTurkishCaptionDoesNotTranslateOrDrawAnotherSubtitle(
@@ -150,6 +155,13 @@ public class SubtitlePipelineTests
     }
 
     [Theory]
+    [InlineData("GÖREV TAMAMLANDI!")]
+    [InlineData("Hızlı Seyahat")]
+    [InlineData("Yeni görev : Limana ulaş.")]
+    [InlineData("ENVANTER • 10/15")]
+    [InlineData("E tuşuna basılı tut.")]
+    [InlineData("İPUCU: Çantayı aç.")]
+    [InlineData("[Müzik]")]
     [InlineData("Ayarlar")]
     [InlineData("Görev: Garaja git.")]
     [InlineData("Haritayı aç")]
@@ -167,6 +179,47 @@ public class SubtitlePipelineTests
         Assert.Empty(spoken);
         Assert.Empty(sender.Sent);
         Assert.Empty(translator.Requested);
+    }
+
+    [Fact]
+    public async Task SameTurkishWordsByDifferentActorsAreSeparateTurns()
+    {
+        const string a = "ALİ: Buradan hemen çıkmamız gerekiyor!";
+        const string b = "CAN: Buradan hemen çıkmamız gerekiyor!";
+        var pipeline = new SubtitlePipeline(new FakeReader(a, a, b, b), new GatedTranslator(), new FakeSender())
+        { SpeakTurkishCaptionsDirectly = true, KeepPendingDialogue = true };
+        var spoken = new List<SpokenLine>();
+        pipeline.SpeechReady += (lines, _) => spoken.AddRange(lines);
+        await Run(pipeline, 4);
+        Assert.Equal(new[] { "ALİ", "CAN" }, spoken.Select(line => line.Speaker));
+        Assert.All(spoken, line => Assert.True(line.DirectTurkish && line.PlayBeforeMs.HasValue));
+    }
+
+    [Theory]
+    [InlineData("Çok üzgünüm.", SpeechEmotion.Sad)]
+    [InlineData("BAŞARDIK!", SpeechEmotion.Happy)]
+    [InlineData("Yeter!", SpeechEmotion.Angry)]
+    [InlineData("İnanamıyorum!", SpeechEmotion.Surprised)]
+    [InlineData("Korkma.", SpeechEmotion.Calm)]
+    [InlineData("Oradayız!", null)]
+    [InlineData("Yeterli!", null)]
+    public void DirectEmotionUsesTurkishWordBoundaries(string text, SpeechEmotion? expected)
+    {
+        var line = new SpokenLine(text, text) { DirectTurkish = true };
+        Assert.Equal(expected, SpeechEmotions.GuessFor(line));
+        Assert.Null(SpeechEmotions.GuessFor(line with { DirectTurkish = false }));
+    }
+
+    [Fact]
+    public void DirectTurkishCastPrefersExactAssignmentThenDottedVariant()
+    {
+        var cast = new VoiceCast();
+        cast.Assignments["ALI"] = DubbingVoice.Male1;
+        var line = new SpokenLine("Dur!", "Dur!", "ALİ") { DirectTurkish = true };
+        Assert.Equal(DubbingVoice.Male1, cast.VoiceFor(line, out var learned));
+        Assert.False(learned);
+        cast.Assignments["ALİ"] = DubbingVoice.Female1;
+        Assert.Equal(DubbingVoice.Female1, cast.VoiceFor(line, out _));
     }
 
     private sealed class DialogueTranslator : ITextTranslator

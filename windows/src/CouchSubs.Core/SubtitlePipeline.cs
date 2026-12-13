@@ -156,7 +156,9 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
         var cleanRead = raw.WithoutButtonPrompts().WithoutOcrNoise();
         var cleaned = new Reading(cleanRead.Lines
             .Where(line => !DialogueTextFilter.IsNumericLineCode(line.Text))
-            .Select(line => line with { Text = DialogueOcr.CleanLabel(SoundCaption.DialogueOnly(line.Text)) }));
+            .Select(line => line with { Text = SpeakTurkishCaptionsDirectly
+                ? SubtitleDialogue.NormalizeDirectLabel(DialogueOcr.CleanLabel(SoundCaption.DialogueOnly(line.Text)))
+                : DialogueOcr.CleanLabel(SoundCaption.DialogueOnly(line.Text)) }));
         // Prefer a real subtitle when gameplay instructions share the crop.
         // An isolated instruction may still be shown visually.
         var dialogue = new Reading(cleaned.Lines.Where(line => !DialogueTextFilter.IsInterface(line.Text) &&
@@ -179,7 +181,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
                 : null);
             var observed = TextMatch.Normalize(dialogue.Text);
             var seenAgain = TextMatch.IsSimilar(observed, previousSpeechReading);
-            var speechEligible = DialogueTextFilter.CanSpeak(dialogue.Text, detected, seenAgain);
+            var speechEligible = DialogueTextFilter.CanSpeak(dialogue.Text, detected, seenAgain, SpeakTurkishCaptionsDirectly);
             LogSource(speechEligible ? dialogue.Text : "", capturedAt);
             previousSpeechReading = observed;
             (string? Name, int Id) cue = default;
@@ -197,13 +199,25 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
                  !seenAgain && !SubtitleStabilizer.EndsSentence(dialogue.Text)))
                 return;
             sourceMissingSince = speechEligible ? null : sourceMissingSince ?? now;
-            var action = stabilizer.Feed(reading.Text);
+            var action = stabilizer.Feed(reading.Text, distinguishSpeakers: SpeakTurkishCaptionsDirectly);
             switch (action.Kind)
             {
                 case StabilizerKind.Clear:
                     lineOnScreen = null;
-                    sender.Clear();
+                    if (!SpeakTurkishCaptionsDirectly) sender.Clear();
                     LogTranslationCleared();
+                    break;
+                case StabilizerKind.Translate when SpeakTurkishCaptionsDirectly:
+                    // No translator, overlay traffic, translation timer or pending work.
+                    if (!speechEligible || alreadyDispatched || SpeechReady is not { } play) break;
+                    var directSession = session;
+                    var directNumber = ++lastRequested;
+                    lastSpeechRequested = directNumber;
+                    lastDispatchedSpeech = action.Text!;
+                    lastDispatchedSpeechSeen = now;
+                    DispatchSpeech(play, action.Text!, action.Text!, () => CanStartSpeech(directSession, directNumber),
+                        now + DialogueBudgetMilliseconds, capturedAt, SpeakerObservation is null ? null :
+                        speakerCue.PendingId(SubtitleDialogue.SingleCatalogSpeaker(action.Text!, KnownSpeaker)));
                     break;
                 case StabilizerKind.Translate:
                     // English switched to a NEW line: remove the previous
@@ -223,7 +237,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
                     if (requestSpeech)
                     {
                         lastSpeechRequested = number;
-                        if (KeepPendingDialogue || SpeakTurkishCaptionsDirectly)
+                        if (KeepPendingDialogue)
                         {
                             if (pendingDialogue.Count == DialogueBacklog)
                             {
@@ -240,7 +254,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
                     }
                     var current = session;
                     lineOnScreen = number;
-                    if (!SpeakTurkishCaptionsDirectly) TranslationStarting?.Invoke();
+                    TranslationStarting?.Invoke();
                     // Çevirmen burada, istek sırasıyla çağrılır (ayrı görevle başlatılsa sıra karışabilirdi).
                     // Çeviri hemen bittiyse kendini zaten listeden çıkarmıştır; yeniden eklenmez.
                     var box = reading.Box?.PlacedIn(area).CenteredOnScreen();
@@ -285,7 +299,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
             {
                 translations.Remove(number);
                 if (ReferenceEquals(latestTranslation, tokenSource)) latestTranslation = null;
-                if ((KeepPendingDialogue || SpeakTurkishCaptionsDirectly) && speechEligible && current == session)
+                if (KeepPendingDialogue && speechEligible && current == session)
                     CompletePendingDialogue(number, translated, current);
             }
             tokenSource.Dispose();
@@ -326,7 +340,6 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
-            if (SpeakTurkishCaptionsDirectly) return speechEligible ? source : null;
             var contextual = input != source;
             var translation = contextual && translator.TryGetManualTranslation(source, out var manual)
                 ? Task.FromResult(manual) : translator.TranslateAsync(input, token);
@@ -399,9 +412,9 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
     private void DispatchSpeech(Action<IReadOnlyList<SpokenLine>, Func<bool>> speech, string source,
         string translated, Func<bool> canStart, long? deadline = null, long? observedMs = null, int? originalTurn = null)
     {
-        var lines = SpeakTurkishCaptionsDirectly ? SubtitleDialogue.Parse(source, source, KnownSpeaker) :
+        var lines = SpeakTurkishCaptionsDirectly ? SubtitleDialogue.ParseDirect(source, KnownSpeaker) :
             translator.SpokenLines(source, translated);
-        if (KnownSpeaker is { } known)
+        if (!SpeakTurkishCaptionsDirectly && KnownSpeaker is { } known)
         {
             var catalogLines = SubtitleDialogue.Parse(source, translated, known);
             if (catalogLines.Any(line => line.Speaker is { } name && known(name)) &&
@@ -415,6 +428,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
             ? EstimateCaptionTurnEnds(source, spoken, observed) : null;
         speech(spoken.Select((line, index) => line with
         {
+            DirectTurkish = SpeakTurkishCaptionsDirectly,
             ForceNarrator = SpeakTurkishCaptionsDirectly && line.Speaker is null,
             TurnId = Interlocked.Increment(ref nextTurnId), ObservedMs = observedMs,
             DiagnosticId = lineId, PlayBeforeMs = deadline, EstimatedSourceEndMs = estimatedEnds?[index],
@@ -431,7 +445,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
         // Require one explicitly labelled source line per translated turn. Lines
         // inferred only from the translation, missing labels, or continuations of
         // the same speaker retain the existing queue-only behavior.
-        var captions = SubtitleDialogue.Parse(source, source, KnownSpeaker);
+        var captions = SubtitleDialogue.ParseDirect(source, KnownSpeaker);
         if (captions.Count != spoken.Count) return null;
         var durations = new long[spoken.Count];
         for (var i = 0; i < captions.Count; i++)
@@ -489,7 +503,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
             LogSource("", Environment.TickCount64);
             Volatile.Write(ref currentSubtitle, null);
             schedule.Reset();
-            if (stabilizer.Reset() == StabilizerAction.Clear) sender.Clear();
+            if (stabilizer.Reset() == StabilizerAction.Clear && !SpeakTurkishCaptionsDirectly) sender.Clear();
             LogTranslationCleared();
         }
     }

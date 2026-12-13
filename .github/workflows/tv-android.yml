@@ -2,6 +2,7 @@
 # Android TV uygulaması. İmza isteğe bağlıdır; şu depo sırları tanımlıysa yapılır:
 #   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD
 name: tv-android
+run-name: "${{ github.event.head_commit.message || 'CouchSubs Android TV' }}"
 
 on:
   push:

@@ -40,10 +40,12 @@ public class DeepLTranslatorTests
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    private sealed class SlowDeepL : HttpMessageHandler
+    private sealed class SlowDeepL(Action firstRequest) : HttpMessageHandler
     {
+        private int requests;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
+            if (Interlocked.Increment(ref requests) == 1) firstRequest();
             await Task.Delay(Timeout.InfiniteTimeSpan, token);
             throw new InvalidOperationException();
         }
@@ -137,11 +139,13 @@ public class DeepLTranslatorTests
     [Fact]
     public async Task SlowNetworkFallsBackButCallerCancellationDoesNotBlockDeepL()
     {
-        using var http = new HttpClient(new SlowDeepL());
+        // Cancel at the first HTTP send. Competing wall-clock timers can both
+        // expire before the thread pool runs either callback under CI load.
+        using var cancelled = new CancellationTokenSource();
+        using var http = new HttpClient(new SlowDeepL(cancelled.Cancel));
         var local = new FakeLocal();
         var state = new DeepLAvailability();
         var translator = new DeepLTranslator("abc", local, http, state, TimeSpan.FromMilliseconds(80));
-        using var cancelled = new CancellationTokenSource(TimeSpan.FromMilliseconds(20));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => translator.TranslateAsync("Old line.", cancelled.Token));
         Assert.Null(state.LastError);

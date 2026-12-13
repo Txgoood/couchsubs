@@ -9,6 +9,17 @@ namespace CouchSubs.Shell.Tests;
 public sealed class EmotionContinuityTests
 {
     [Fact]
+    public void DirectEmotionDoesNotLeakIntoAnotherProfile()
+    {
+        var engine = new EmotionContinuity();
+        var line = new SpokenLine("Başardık!", "Başardık!", "Ali") { DirectTurkish = true };
+        Assert.Equal(SpeechEmotion.Happy, engine.Resolve(line, DubbingEmotionMode.Cinematic));
+        Assert.Null(engine.Resolve(line, DubbingEmotionMode.Off));
+        engine.Reset();
+        Assert.Null(engine.Resolve(new SpokenLine("There!", "Orada!", "Ali"), DubbingEmotionMode.Neural));
+    }
+
+    [Fact]
     public void PreviousTextEmotionBehaviorIsPreservedByDefault()
     {
         var settings = new DubbingSettings();

@@ -111,7 +111,12 @@ public static class GameCastLibrary
 
         var copies = new Dictionary<string, VoiceCast>(settings.GameCasts, StringComparer.OrdinalIgnoreCase);
         copies.Remove(game);
-        settings = settings with { DeletedGameLibraries = [.. settings.DeletedGameLibraries, game] };
+        settings = settings with
+        {
+            DeletedGameLibraries = [.. settings.DeletedGameLibraries, game],
+            DirectTurkishCaptionGames = (settings.DirectTurkishCaptionGames ?? [])
+                .Where(name => !string.Equals(name, game, StringComparison.OrdinalIgnoreCase)).ToArray()
+        };
         if (!active) return settings with { GameCasts = copies };
 
         var fallback = copies.TryGetValue(DefaultGame, out var generic)

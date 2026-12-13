@@ -249,7 +249,10 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
             if (old.SourceLanguage != value.SourceLanguage) OcrMissing = !services.HasOcrLanguage(SubtitleOcrLanguage);
             if (old.Dubbing != value.Dubbing) DubbingSettingsChanged(old.Dubbing);
             var directChanged = (old.Source == GameSource.Pc && old.Dubbing.UsesDirectTurkishCaptions) != DirectTurkishCaptions;
-            if (directChanged)
+            var gameChanged = !string.Equals(old.Dubbing.ActiveGame, value.Dubbing.ActiveGame,
+                StringComparison.OrdinalIgnoreCase);
+            var resetDirect = directChanged || (gameChanged && DirectTurkishCaptions);
+            if (resetDirect)
             {
                 Changed(nameof(DirectTurkishCaptions), nameof(SpeakerTrackingAvailable));
                 OcrMissing = !services.HasOcrLanguage(SubtitleOcrLanguage);
@@ -262,8 +265,6 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
                 dubber?.Stop();
                 RefreshPxPlayAudio();
             }
-            var gameChanged = !string.Equals(old.Dubbing.ActiveGame, value.Dubbing.ActiveGame,
-                StringComparison.OrdinalIgnoreCase);
             if (gameChanged)
             {
                 voiceMergeHint = null;
@@ -277,7 +278,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
             {
                 ClearWorldOverlay();
             }
-            if (isRunning && (directChanged || old.SourceLanguage != value.SourceLanguage || old.TargetLanguage != value.TargetLanguage
+            if (isRunning && (resetDirect || old.SourceLanguage != value.SourceLanguage || old.TargetLanguage != value.TargetLanguage
                               || old.OnlineTranslation != value.OnlineTranslation || old.AutoWorldText != value.AutoWorldText
                               || old.PcPerformanceProfile != value.PcPerformanceProfile
                               || (gameChanged && HasTranslationMemory)))
@@ -2638,7 +2639,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
     private void Speak(IReadOnlyList<SpokenLine> lines, Func<bool> canStart)
     {
         if (!settings.Dubbing.Enabled || !DubbingInstalled) return;
-        ApplyAcousticSuggestion();
+        if (!DirectTurkishCaptions) ApplyAcousticSuggestion();
         // Subtitle labels win. When absent, use only a fresh high-confidence
         // voice embedding result; never invent a real character name.
         var recent = services.SpeakerDetector?.Latest;

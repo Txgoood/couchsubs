@@ -24,7 +24,7 @@ public sealed class ExpressiveDeliveryGuard
         if (line.English.Length is 0 or > 4000) return null;
 
         var sentence = line.English.Trim();
-        var explicitCue = SpeechEmotions.Guess(sentence);
+        var explicitCue = SpeechEmotions.GuessFor(line);
         var hasPunctuation = sentence.Contains('!') || sentence.Contains('?');
         var speaker = line.Speaker?.Trim();
 

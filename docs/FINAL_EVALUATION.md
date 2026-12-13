@@ -1,6 +1,8 @@
-# Build 238 · Teknik değerlendirme
+# Build 240 · Teknik değerlendirme
 
-Windows 0.3.88 ve webOS 0.9.116 test adayıdır. Ana dal ve herkese açık dağıtım değişmedi. Başlangıç sürümüne dönmek için [geri dönüş kılavuzunu](ROLLBACK_TR.md) kullanın.
+Windows 0.3.90 ve webOS 0.9.118 test adayıdır. Ana dal ve herkese açık dağıtım değişmedi. Başlangıç sürümüne dönmek için [geri dönüş kılavuzunu](ROLLBACK_TR.md) kullanın.
+
+PC doğrudan dublajı Türkçe OCR paketi gerektirir. İsim yoksa varsayılan ses kullanılır. Türkçe duygu tahmini metin ipuçlarına dayanır. Gerçek oyun doğruluğu ve gecikmesi henüz ölçülmedi.
 
 | Alan | Sonuç ve kalan doğrulama |
 |---|---|

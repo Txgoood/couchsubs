@@ -19,6 +19,26 @@ public static partial class SubtitleDialogue
     [GeneratedRegex(@"^\s*[-–—]\s*(?<text>.+)$")]
     private static partial Regex DialogueDash();
 
+    [GeneratedRegex(@"(?m)^[ \t]*[-–—]?[ \t]*(?<name>\p{L}[\p{L}\p{M}0-9_’'. -]{0,27}?)[ \t]*[:：][ \t]*(?=\S)")]
+    private static partial Regex DirectPrefix();
+
+    internal static string NormalizeDirectLabel(string text) => DirectPrefix().Replace(text, "${name}: ");
+
+    internal static IReadOnlyList<SpokenLine> ParseDirect(string text, Func<string, bool>? known)
+    {
+        var turns = new List<string>();
+        foreach (var line in Lines(text))
+        {
+            if (turns.Count == 0 || NamePrefix().IsMatch(line) || DialogueDash().IsMatch(line))
+                turns.Add(line);
+            else
+                turns[^1] += " " + line;
+        }
+        var joined = string.Join('\n', turns);
+        return Parse(joined, joined, name => known?.Invoke(name) == true ||
+            name.Length is > 1 and <= 28 && !name.Contains(' ') && char.IsUpper(name[0]) && name.All(char.IsLetter));
+    }
+
     public static IReadOnlyList<SpokenLine> Parse(string original, string translated,
         Func<string, bool>? knownSpeaker = null)
     {

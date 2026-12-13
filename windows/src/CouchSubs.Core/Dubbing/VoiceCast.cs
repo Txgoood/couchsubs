@@ -336,6 +336,15 @@ public sealed class VoiceCast
         if (line.ForceNarrator) return Narrator;
         if (!string.IsNullOrWhiteSpace(line.Speaker))
         {
+            // Saved profile keys use invariant uppercase. Turkish OCR may give
+            // İPEK for İpek or ALİ for Ali. Prefer exact keys, never merge profiles.
+            if (line.DirectTurkish)
+            {
+                var exact = SpeakerKey(line.Speaker);
+                if (Assignments.TryGetValue(exact, out var selected)) return selected;
+                var folded = exact.Replace('İ', 'I').Replace('ı', 'I');
+                if (folded != exact && Assignments.TryGetValue(folded, out selected)) return selected;
+            }
             var group = GenericSpeakerGroup(line.Speaker);
             var key = UsesGtaCatalog && group is null && !(line.IdentifiedByAudio && IsAnonymousSpeaker(line.Speaker))
                 ? ResolveGtaSpeechSpeaker(line.Speaker, allowOcrCorrection: true)

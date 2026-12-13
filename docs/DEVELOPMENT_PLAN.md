@@ -27,3 +27,7 @@ Başlangıç [Build 217](https://github.com/Txgoood/couchsubs/commit/043523582e2
 | 238 | Test adayı, kurulum ve taşınabilir paketler, IPK, geri dönüş paketi, cihaz kontrol listesi ve sonuç raporu. |
 
 [Hatalar](BUG_TRACKER.md) · [Testler](TEST_RESULTS.md) · [Geçmiş](BUILD_HISTORY_TR.md) · [Performans](PERFORMANCE_REPORT.md) · [PS5](PS5_USER_TESTS.md) · [Değerlendirme](FINAL_EVALUATION.md)
+
+## #239 ve #240
+
+#239 üzerinden PC doğrudan Türkçe OCR, ses ve profil geçişleri incelendi. #240 kapsamındaki düzeltmeler ve testler [geçmişte](BUILD_HISTORY_TR.md) ve [test kaydında](TEST_RESULTS.md) yer alıyor. Sıradaki kabul adımı [PC ve PS5 oyun testi](PS5_USER_TESTS.md). Gerçek oyun görüntülerinde yanlış okuma, ses seçimi ve uçtan uca gecikme ölçülmeli.

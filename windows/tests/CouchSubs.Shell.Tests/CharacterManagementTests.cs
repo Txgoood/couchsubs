@@ -102,7 +102,9 @@ public sealed class CharacterManagementTests
         var exported = GameCastLibrary.ExportJson(settings, "example game");
         Assert.Throws<InvalidOperationException>(() => GameCastLibrary.ImportJson(settings, exported, overwrite: false));
 
+        settings = settings with { DirectTurkishCaptionGames = ["Example Game", "Other"] };
         var deleted = GameCastLibrary.Delete(settings, "EXAMPLE GAME");
+        Assert.Equal(["Other"], deleted.DirectTurkishCaptionGames);
         Assert.DoesNotContain(GameCastLibrary.Games(deleted), name => name.Equals("Example Game", StringComparison.OrdinalIgnoreCase));
     }
 }

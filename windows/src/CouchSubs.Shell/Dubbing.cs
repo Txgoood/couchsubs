@@ -47,7 +47,8 @@ public sealed record DubbingSettings
 
     public bool Enabled { get; init; }
     public string[] DirectTurkishCaptionGames { get; init; } = [];
-    public bool UsesDirectTurkishCaptions => DirectTurkishCaptionGames.Contains(
+    [JsonIgnore]
+    public bool UsesDirectTurkishCaptions => (DirectTurkishCaptionGames ?? []).Contains(
         GameCastLibrary.Normalize(ActiveGame), StringComparer.OrdinalIgnoreCase);
     /// <summary>Experimental speaker embeddings for PS5 audio without subtitle names.</summary>
     public bool AutoSpeakerTracking { get; init; } = true;
@@ -392,6 +393,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
             timingPolicy.Reset();
             expressiveGuard.Reset();
             expressivePlanner.Reset();
+            emotions.Reset();
             audio.Stop();
             server().StopSpeech();
         }
@@ -636,6 +638,12 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
         SpeechEmotion? emotion;
         lock (gate)
         {
+            if (disposed || number != generation || scope != castScope)
+            {
+                if (ReferenceEquals(activeLineCancellation, operationCancellation)) activeLineCancellation = null;
+                operationCancellation.Dispose();
+                return Task.FromResult<ReadySpeech?>(null);
+            }
             emotion = EmotionMode == DubbingEmotionMode.Off || Engine == DubbingEngine.Fast
                 ? null : emotions.Resolve(line, EmotionMode, allowCarry);
             if (ExpressiveSafety && Engine != DubbingEngine.Fast)
