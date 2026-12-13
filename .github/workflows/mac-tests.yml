@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: mac-tests
+on:
+  push:
+    branches: ["feat/windows-*"]
+    paths:
+      - "mac/**"
+      - "core/**"
+      - "remoteplay/**"
+      - "scripts/build-chiaki-macos.sh"
+      - ".github/workflows/mac-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Swift çekirdek testleri
+        run: swift test --package-path core
+      - name: Yerel bağımlılıklar
+        run: |
+          git submodule update --init --depth 1 third-party/chiaki-ng
+          brew install cmake ninja pkg-config protobuf openssl@3 json-c xcodegen
+          ./scripts/build-chiaki-macos.sh
+      - name: Remote Play testleri
+        run: swift test --package-path remoteplay
+      - name: Uygulama testi ve güncelleme ayarları
+        run: |
+          (cd mac && xcodegen generate --quiet)
+          test "$(plutil -extract SUEnableAutomaticChecks raw mac/CouchSubs/Info.plist)" = false
+          test "$(plutil -extract SUFeedURL raw mac/CouchSubs/Info.plist)" = https://github.com/Txgoood/couchsubs/releases/latest/download/appcast.xml
+          xcodebuild test -project mac/CouchSubs.xcodeproj -scheme CouchSubs -destination 'platform=macOS' CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES
