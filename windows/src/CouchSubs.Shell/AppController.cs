@@ -1611,6 +1611,11 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
     public Task<LibraryImportReport> ImportTranslationLibraryAsync(TranslationMemoryScope scope, string json, string[] tsv, string source) =>
         services.TranslationMemory is FileTranslationMemory memory ? memory.ImportLibraryAsync(scope, json, tsv, source) : throw new InvalidOperationException();
 
+    public Task ExportLibraryAsync(TranslationMemoryScope scope, string destination) =>
+        services.TranslationMemory is FileTranslationMemory m ? m.ExportLibraryAsync(scope, destination) : throw new InvalidOperationException();
+    public Task<int> RestoreLibraryAsync(TranslationMemoryScope scope, string file) =>
+        services.TranslationMemory is FileTranslationMemory m ? m.RestoreLibraryAsync(scope, file) : throw new InvalidOperationException();
+
     public LibraryStats LibraryStatistics(TranslationMemoryScope scope) =>
         services.TranslationMemory is FileTranslationMemory m ? m.LibraryStatistics(scope) : new(0,0,0,0);
     public IReadOnlyList<TranslationMemoryLine> SearchLibrary(TranslationMemoryScope scope, string query, int offset) =>

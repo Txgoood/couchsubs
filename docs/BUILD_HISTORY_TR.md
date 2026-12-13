@@ -200,3 +200,7 @@ Türkçe seslendirme negatif sayıları, yüzdeleri ve yaygın ölçü birimleri
 ## Build 229 — Windows 0.3.79 ve webOS 0.9.107
 
 Tekrarlanan OCR aynı bağlam sonucunu korur. Bazı kısa İngilizce deyim, olumsuzluk ve hitaplar için yerel Türkçe karşılıklar eklendi. Sayı farkları otomatik hafızaya alınmaz. Kullanıcı düzeltmeleri ve hazır kütüphane önceliklidir.
+
+## Build 230 — Windows 0.3.80 ve webOS 0.9.108
+
+Hazır kütüphaneler oyun ve dil çifti başına ayrı saklanır. Eski tek dosya okunmaya devam eder. Bellekte en fazla üç yeni kapsam tutulur. İçe aktarmada önceki geçerli dosya yedeklenir. Çeviri hafızası penceresindeki Yedekle ve Geri yükle düğmeleri hazır kütüphane içindir. Kişisel düzeltmeler ayrı kalır.

@@ -97,12 +97,21 @@ internal sealed class LocalTranslationLibrary
     }
     public static LocalTranslationLibrary Load(string path)
     {
+        var primary = Read(path);
+        return primary == Empty ? Read(path + ".bak") : primary;
+    }
+
+    private static LocalTranslationLibrary Read(string path, bool strict = false)
+    {
         try
         {
             using var f = File.OpenRead(path);
             var value = JsonSerializer.Deserialize<Stored>(f);
             if (value?.Scope is not { Game.Length: > 0, SourceLanguage.Length: > 0, TargetLanguage.Length: > 0 } ||
                 value.Lines is null) return Empty;
+            if (strict && (value.Lines.Count == 0 ||
+                value.Lines.Any(pair => !Safe(pair.Key) || !Safe(pair.Value) || pair.Key != Normalize(pair.Key) ||
+                    value.Ambiguous?.Contains(pair.Key) == true))) return Empty;
             value.Ambiguous?.RemoveWhere(string.IsNullOrWhiteSpace);
             foreach (var (key, target) in value.Lines)
                 if (!Safe(key) || !Safe(target)) value.Lines.Remove(key);
@@ -153,14 +162,38 @@ internal sealed class LocalTranslationLibrary
         foreach (var key in ambiguous) lines.Remove(key);
         if (lines.Count == 0) throw new InvalidOperationException("No usable translations");
         var stored = new Stored(scope, source, lines, ambiguous);
+        Write(stored, destination, true);
+        return (new(stored),new(en.Count,tr.Count,matched,ambiguous.Count,lines.Count,watch.ElapsedMilliseconds));
+    }
+
+    public void Export(TranslationMemoryScope scope, string destination)
+    {
+        if (!InScope(scope) || stored!.Lines.Count == 0) throw new InvalidOperationException("Hazır kütüphane boş.");
+        Write(stored with { Source = "CouchSubs library v1" }, destination, false);
+    }
+
+    public static LocalTranslationLibrary Restore(TranslationMemoryScope scope, string path, string destination)
+    {
+        var loaded = Read(path, strict: true);
+        if (!loaded.InScope(scope)) throw new InvalidDataException("Yedek bozuk veya farklı bir oyuna ya da dil çiftine ait.");
+        Write(loaded.stored!, destination, true);
+        return loaded;
+    }
+
+    private static void Write(Stored stored, string destination, bool backup)
+    {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(destination))!);
         var temp = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             using (var f = File.Create(temp)) JsonSerializer.Serialize(f,stored);
-            File.Move(temp,destination,true);
+            if (backup && File.Exists(destination))
+            {
+                var suffix = Read(destination) == Empty ? ".damaged-" + Guid.NewGuid().ToString("N") : ".bak";
+                File.Replace(temp, destination, destination + suffix);
+            }
+            else File.Move(temp, destination, true);
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }
-        return (new(stored),new(en.Count,tr.Count,matched,ambiguous.Count,lines.Count,watch.ElapsedMilliseconds));
     }
 }

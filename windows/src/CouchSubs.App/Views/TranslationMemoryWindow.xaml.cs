@@ -74,10 +74,49 @@ public partial class TranslationMemoryWindow : Window
         ListType.IsEnabled = !writing;
     }
 
+    private async void OnBackup(object sender, RoutedEventArgs e)
+    {
+        if (writing) return;
+        var dialog = new Microsoft.Win32.SaveFileDialog { Filter = "CouchSubs (*.json)|*.json", FileName = "CouchSubs-library.json" };
+        if (dialog.ShowDialog(this) != true) return;
+        writing = true;
+        UpdateButtons();
+        try
+        {
+            await controller.ExportLibraryAsync(scope, dialog.FileName);
+            Status.Text = "Hazır kütüphane yedeklendi. Kişisel düzeltmeler bu dosyaya dahil değildir.";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or JsonException)
+        { Status.Text = "Yedek kaydedilemedi. Kütüphaneyi ve dosya izinlerini kontrol et."; }
+        finally { writing = false; UpdateButtons(); }
+    }
+
+    private async void OnRestore(object sender, RoutedEventArgs e)
+    {
+        if (writing) return;
+        var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "CouchSubs (*.json)|*.json" };
+        if (dialog.ShowDialog(this) != true ||
+            MessageBox.Show(this, "Bu oyun ve dil çiftinin hazır kütüphanesi yedekle değiştirilsin mi?",
+                "Geri yükle", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        writing = true;
+        UpdateButtons();
+        try
+        {
+            var count = await controller.RestoreLibraryAsync(scope, dialog.FileName);
+            pageOffset = 0;
+            ListType.SelectedIndex = 2;
+            RefreshEntries();
+            Status.Text = $"{count:N0} çeviri geri yüklendi.";
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException or JsonException)
+        { Status.Text = "Geri yüklenemedi. Yedek dosyasını, oyun adını ve dil çiftini kontrol et."; }
+        finally { writing = false; UpdateButtons(); }
+    }
+
     private async void OnImportLibrary(object sender, RoutedEventArgs e)
     {
         if (writing) return;
-        if (MessageBox.Show("Yalnızca kullanım hakkınız bulunan İngilizce ve Türkçe verileri seçin. İçe aktarma mevcut hazır kütüphanenin yerine geçer; kişisel hafıza korunur.", "Yerel çeviri kütüphanesi", MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
+        if (MessageBox.Show("Yalnızca kullanım hakkınız bulunan İngilizce ve Türkçe verileri seçin. İçe aktarma yalnız bu oyun ve dil çiftinin hazır kütüphanesini değiştirir. Kişisel hafıza korunur.", "Yerel çeviri kütüphanesi", MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
         var en = new Microsoft.Win32.OpenFileDialog { Filter = "JSON (*.json)|*.json", Title = "İngilizce JSON (label, text)" };
         if (en.ShowDialog(this) != true) return;
         var tr = new Microsoft.Win32.OpenFileDialog { Filter = "TSV (*.tsv)|*.tsv", Multiselect = true, Title = "Türkçe hash + metin TSV dosyaları" };

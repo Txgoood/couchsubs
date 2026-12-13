@@ -354,4 +354,38 @@ public sealed class TranslationMemoryTests : IDisposable
     {
         if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
     }
+
+    [Fact]
+    public async Task LibrariesSurviveSwitchRestartBackupAndCorruptPrimary()
+    {
+        Directory.CreateDirectory(folder);
+        var source = Path.Combine(folder, "en.json");
+        var tr = Path.Combine(folder, "tr.tsv");
+        var backup = Path.Combine(folder, "backup.json");
+        await File.WriteAllTextAsync(source, """[{"label":"00000001","text":"Go."}]""");
+        var memory = new FileTranslationMemory(FilePath);
+        var other = Gta with { Game = "Other/../Test" };
+        await File.WriteAllTextAsync(tr, "00000001\tGit.");
+        await memory.ImportLibraryAsync(Gta, source, [tr], "A");
+        var primary = Assert.Single(Directory.GetFiles(FilePath + ".libraries"));
+        await memory.ExportLibraryAsync(Gta, backup);
+        await File.WriteAllTextAsync(tr, "00000001\tİlerle.");
+        await memory.ImportLibraryAsync(other, source, [tr], "B");
+        memory = new FileTranslationMemory(FilePath);
+        Assert.True(memory.TryGet(Gta, "Go.", out var a));
+        Assert.Equal("Git.", a);
+        Assert.True(memory.TryGet(other, "Go.", out var b));
+        Assert.Equal("İlerle.", b);
+        await Assert.ThrowsAsync<InvalidDataException>(() => memory.RestoreLibraryAsync(other, backup));
+        await Assert.ThrowsAsync<InvalidDataException>(() => memory.RestoreLibraryAsync(Gta with { TargetLanguage = "fr" }, backup));
+        await memory.ImportLibraryAsync(Gta, source, [tr], "update");
+        await File.WriteAllTextAsync(primary, "{invalid");
+        memory = new FileTranslationMemory(FilePath);
+        Assert.True(memory.TryGet(Gta, "Go.", out var recovered));
+        Assert.Equal("Git.", recovered);
+        Assert.Equal(1, await memory.RestoreLibraryAsync(Gta, backup));
+        Assert.Single(Directory.GetFiles(FilePath + ".libraries", "*.damaged-*"));
+        Assert.True(new FileTranslationMemory(FilePath).TryGet(other, "Go.", out b));
+        Assert.Equal("İlerle.", b);
+    }
 }

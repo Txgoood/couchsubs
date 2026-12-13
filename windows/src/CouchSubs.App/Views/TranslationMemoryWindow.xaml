@@ -2,7 +2,7 @@
 <Window x:Class="CouchSubs.App.Views.TranslationMemoryWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Çeviri hafızası" Width="730" Height="620" MinWidth="490" MinHeight="470"
+        Title="Çeviri hafızası" Width="730" Height="620" MinWidth="650" MinHeight="470"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="{DynamicResource backgroundBrush}" Foreground="{DynamicResource textPrimaryBrush}">
     <Grid Margin="24">
@@ -19,6 +19,8 @@
         </StackPanel>
         <DockPanel Grid.Row="1" Margin="0,0,0,8">
             <Button DockPanel.Dock="Right" Content="Listeyi yenile" Click="OnRefresh" />
+            <Button DockPanel.Dock="Right" Content="Yedekle" Click="OnBackup" ToolTip="Bu oyunun hazır kütüphanesini dışa aktar" Margin="0,0,8,0"/>
+            <Button DockPanel.Dock="Right" Content="Geri yükle" Click="OnRestore" Margin="0,0,8,0"/>
             <Button x:Name="ImportButton" DockPanel.Dock="Right" Content="Kütüphane aktar" Click="OnImportLibrary" Margin="0,0,8,0" />
             <ComboBox x:Name="ListType" Width="195" HorizontalAlignment="Left" SelectedIndex="0"
                       AutomationProperties.Name="Çeviri listesi" SelectionChanged="OnListTypeChanged">

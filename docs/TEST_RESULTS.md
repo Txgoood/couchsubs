@@ -53,3 +53,7 @@ Release derlemesi temiz. 988 .NET testi geçti, Windows gerektiren 4 test atland
 ## 229
 
 İlk koşuda 2D menü etiketi ile yeni bir isim testi başarısız oldu. Sayı kontrolü bağımsız sayılara daraltıldı ve özel isim öneki korundu. Son koşuda 268 Shell testi geçti.
+
+## 230
+
+1.005 .NET testi geçti, 4 yerel Windows testi atlandı. İki oyun, dil uyuşmazlığı, 303.201 satır, yeniden başlatma, dosya bozulması ve yedekten yükleme test edildi. WPF derlendi, etkileşimli masaüstü testi yapılmadı.

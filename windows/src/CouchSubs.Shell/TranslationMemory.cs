@@ -47,20 +47,64 @@ public sealed partial class FileTranslationMemory : ITranslationMemory
     internal void RecordFallback(TranslationMemoryScope scope) => Interlocked.Increment(ref Counts(scope).Fallback);
     public LibraryStats LibraryStatistics(TranslationMemoryScope scope)
     {
-        var stats = Volatile.Read(ref library).Stats(scope);
+        var stats = LibraryFor(scope).Stats(scope);
         if (!sources.TryGetValue(Key.For(scope).Scope, out var c)) return stats;
         return stats with { ManualHits = Interlocked.Read(ref c.Manual), AutomaticHits = Interlocked.Read(ref c.Automatic),
             FallbackRequests = Interlocked.Read(ref c.Fallback), ExcludedLookups = Interlocked.Read(ref c.Excluded) };
     }
-    public IReadOnlyList<TranslationMemoryLine> SearchLibrary(TranslationMemoryScope scope, string query, int offset) => Volatile.Read(ref library).Search(scope,query,offset);
-    private LocalTranslationLibrary library = LocalTranslationLibrary.Empty;
+    public IReadOnlyList<TranslationMemoryLine> SearchLibrary(TranslationMemoryScope scope, string query, int offset) => LibraryFor(scope).Search(scope,query,offset);
+    private readonly LocalTranslationLibrary legacyLibrary;
+    private readonly object libraryGate = new();
+    private readonly Dictionary<TranslationMemoryScope, LocalTranslationLibrary> libraries = new();
+
+    private string LibraryPath(TranslationMemoryScope scope)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(Key.For(scope).Scope);
+        return Path.Combine(path + ".libraries", Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)) + ".json");
+    }
+
+    private LocalTranslationLibrary LibraryFor(TranslationMemoryScope scope)
+    {
+        var key = Key.For(scope).Scope;
+        lock (libraryGate)
+        {
+            if (libraries.TryGetValue(key, out var found)) return found;
+            var file = LibraryPath(key);
+            var library = File.Exists(file) || File.Exists(file + ".bak")
+                ? LocalTranslationLibrary.Load(file) : legacyLibrary;
+            CacheLibrary(key, library);
+            return library;
+        }
+    }
+
+    private void CacheLibrary(TranslationMemoryScope key, LocalTranslationLibrary library)
+    {
+        if (libraries.Count >= 3 && !libraries.ContainsKey(key)) libraries.Remove(libraries.Keys.First());
+        libraries[key] = library;
+    }
+
+    public Task ExportLibraryAsync(TranslationMemoryScope scope, string destination) =>
+        Task.Run(() => LibraryFor(scope).Export(scope, destination));
+
+    public async Task<int> RestoreLibraryAsync(TranslationMemoryScope scope, string file)
+    {
+        await writes.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var restored = await Task.Run(() => LocalTranslationLibrary.Restore(scope, file, LibraryPath(scope))).ConfigureAwait(false);
+            lock (libraryGate) CacheLibrary(Key.For(scope).Scope, restored);
+            MenuMemory.Invalidate();
+            return restored.Stats(scope).Count;
+        }
+        finally { writes.Release(); }
+    }
     public async Task<LibraryImportReport> ImportLibraryAsync(TranslationMemoryScope scope, string json, string[] tsv, string source) 
     {
         await writes.WaitAsync().ConfigureAwait(false);
         try
         {
-            var imported = await Task.Run(() => LocalTranslationLibrary.Import(scope, json, tsv, source, path + ".library.json")).ConfigureAwait(false);
-            Volatile.Write(ref library, imported.Library);
+            var imported = await Task.Run(() => LocalTranslationLibrary.Import(scope, json, tsv, source, LibraryPath(scope))).ConfigureAwait(false);
+            lock (libraryGate) CacheLibrary(Key.For(scope).Scope, imported.Library);
             MenuMemory.Invalidate();
             return imported.Report;
         }
@@ -72,7 +116,7 @@ public sealed partial class FileTranslationMemory : ITranslationMemory
         this.path = Path.GetFullPath(path);
         this.legacyPath = legacyPath;
         MenuMemory = new VisualMenuMemory(this.path + ".menus.json");
-        library = LocalTranslationLibrary.Load(this.path + ".library.json");
+        legacyLibrary = LocalTranslationLibrary.Load(this.path + ".library.json");
         try { snapshot = new Snapshot(Read(out _)); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -96,7 +140,7 @@ public sealed partial class FileTranslationMemory : ITranslationMemory
             if (line.Excluded) { if (!manualOnly && countLookup) Interlocked.Increment(ref Counts(scope).Excluded); translation = ""; return false; }
             if (line.AutomaticallySavedAt is null) { if (countLookup) Interlocked.Increment(ref Counts(scope).Manual); translation = line.Translation; return true; }
         }
-        if (!manualOnly && Volatile.Read(ref library).TryGet(scope, source, out translation, countLookup)) return true;
+        if (!manualOnly && LibraryFor(scope).TryGet(scope, source, out translation, countLookup)) return true;
         if (!manualOnly && found && line is not null && IsSafeAutomatic(line)) { if (countLookup) Interlocked.Increment(ref Counts(scope).Automatic); translation = line.Translation; return true; }
         translation = "";
         return false;
