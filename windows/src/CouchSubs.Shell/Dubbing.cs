@@ -46,6 +46,9 @@ public sealed record DubbingSettings
     };
 
     public bool Enabled { get; init; }
+    public string[] DirectTurkishCaptionGames { get; init; } = [];
+    public bool UsesDirectTurkishCaptions => DirectTurkishCaptionGames.Contains(
+        GameCastLibrary.Normalize(ActiveGame), StringComparer.OrdinalIgnoreCase);
     /// <summary>Experimental speaker embeddings for PS5 audio without subtitle names.</summary>
     public bool AutoSpeakerTracking { get; init; } = true;
     /// <summary>Protect against wrong anonymous speaker attribution during rapid interruptions.</summary>

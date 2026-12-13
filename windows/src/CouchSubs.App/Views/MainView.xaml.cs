@@ -303,6 +303,7 @@ public partial class MainView : UserControl
         if (revision != screenActionRevision || !controller.IsRunning || !IsLoaded) return;
         ScreenActionStatus.Text = outcome switch
         {
+            ScreenOutcome.DirectDubbing => "Doğrudan Türkçe dublajda ekran çevirisi kapalı.",
             ScreenOutcome.NoText => "Ekranda çevrilecek yazı bulunamadı.",
             ScreenOutcome.NotRunning => "Oyun görüntüsü henüz gelmedi.",
             ScreenOutcome.TranslatorUnavailable => "Çeviri hazır değil. Yerel modelin durumunu kontrol et.",
@@ -321,7 +322,7 @@ public partial class MainView : UserControl
     /// </summary>
     private async void OnInstallOcr(object sender, RoutedEventArgs e)
     {
-        var language = controller.Settings.SourceLanguage;
+        var language = controller.DirectTurkishCaptions ? "tr" : controller.Settings.SourceLanguage;
         if (language.Length == 0 || !language.All(character => char.IsAsciiLetterOrDigit(character) || character == '-'))
         {
             OcrInstallStatus.Text = "Ayarlar’dan geçerli bir oyun dili seç.";

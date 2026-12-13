@@ -173,6 +173,9 @@ public sealed class FreeAreaWindow : Window
             case ExtraRegionOutcome.Shown when result is not null:
                 ShowResult(result.Translation, rect);
                 break;
+            case ExtraRegionOutcome.DirectDubbing:
+                ShowResult("Doğrudan Türkçe dublajda ekran çevirisi kapalı.", rect);
+                break;
             case ExtraRegionOutcome.NoText:
                 ShowResult(text["No text found in this area."], rect);
                 break;

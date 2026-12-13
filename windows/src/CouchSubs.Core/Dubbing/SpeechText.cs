@@ -11,6 +11,7 @@ namespace CouchSubs.Core.Dubbing;
 /// <param name="NewTurn">Diyalog tiresiyle başlayan yeni konuşma: etiketsiz satırlarda konuşan değişti demektir.</param>
 public sealed record SpokenLine(string English, string Turkish, string? Speaker = null, bool NewTurn = false)
 {
+    public bool ForceNarrator { get; init; }
     public bool IdentifiedByAudio { get; init; }
     public int? OriginalTurn { get; init; }
     public long? ObservedMs { get; init; }

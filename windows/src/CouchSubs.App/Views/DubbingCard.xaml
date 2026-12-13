@@ -11,6 +11,14 @@
                       Checked="OnEnabled" Unchecked="OnEnabled" />
             <TextBlock x:Name="SetupHint" Style="{StaticResource HintText}" Margin="0,8,0,0" />
             <StackPanel x:Name="Options" Margin="0,12,0,0">
+                <StackPanel x:Name="PcCaptionModePanel" Margin="0,0,0,12">
+                    <TextBlock Text="PC dublaj kaynağı" Margin="0,0,0,6" />
+                    <ComboBox x:Name="PcCaptionMode" AutomationProperties.Name="PC dublaj kaynağı" SelectionChanged="OnPcCaptionMode">
+                        <ComboBoxItem Content="Çevir ve seslendir" />
+                        <ComboBoxItem Content="Türkçe altyazıyı doğrudan seslendir" />
+                    </ComboBox>
+                    <TextBlock Text="Seçim oyun profiline kaydedilir. Doğrudan modda isimsiz replikleri anlatıcı okur; menü ve harita çevirisi yapılmaz." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,5,0,0" />
+                </StackPanel>
                 <Button Content="Dengeli konuşma ayarlarını uygula" Click="OnBalancedTiming" HorizontalAlignment="Left" Margin="0,0,0,6" />
                 <TextBlock Text="Akıllı zamanlama, temkinli konuşmacı seçimi ve metinden duygu. Ses çıkışı ve karakter sesleri korunur." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,0,0,12"/>
                 <StackPanel x:Name="EnginePanel" Margin="0,0,0,16">

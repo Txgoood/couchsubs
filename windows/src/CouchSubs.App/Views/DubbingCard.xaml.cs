@@ -95,6 +95,8 @@ public partial class DubbingCard : UserControl
         loading = true;
         var settings = controller.Settings.Dubbing;
         Enabled.IsChecked = settings.Enabled;
+        PcCaptionModePanel.Visibility = controller.IsPcMode ? Visibility.Visible : Visibility.Collapsed;
+        PcCaptionMode.SelectedIndex = settings.UsesDirectTurkishCaptions ? 1 : 0;
         AutoSpeakerTracking.IsEnabled = controller.SpeakerTrackingAvailable;
         AutoSpeakerTracking.IsChecked = settings.AutoSpeakerTracking && AutoSpeakerTracking.IsEnabled;
         MultiSpeakerSafety.IsChecked = settings.MultiSpeakerSafety;
@@ -595,6 +597,19 @@ public partial class DubbingCard : UserControl
     {
         if (loading || controller is null) return;
         Update(s => s with { Dubbing = s.Dubbing with { AutoSpeakerTracking = AutoSpeakerTracking.IsChecked == true } });
+    }
+
+    private void OnPcCaptionMode(object sender, SelectionChangedEventArgs e)
+    {
+        if (loading || controller is not { IsPcMode: true } || PcCaptionMode.SelectedIndex < 0) return;
+        Update(s =>
+        {
+            var game = GameCastLibrary.Normalize(s.Dubbing.ActiveGame);
+            var games = s.Dubbing.DirectTurkishCaptionGames.Where(name =>
+                !string.Equals(name, game, StringComparison.OrdinalIgnoreCase));
+            if (PcCaptionMode.SelectedIndex == 1) games = games.Append(game);
+            return s with { Dubbing = s.Dubbing with { DirectTurkishCaptionGames = games.ToArray() } };
+        });
     }
 
     private void OnEmotionMode(object sender, SelectionChangedEventArgs e)

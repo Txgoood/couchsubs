@@ -74,6 +74,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
 
     /// <summary>Read timing setting without rebuilding translator or PS5 stream.</summary>
     public SubtitleTimingMode TimingMode { get; set; } = SubtitleTimingMode.Adaptive;
+    public bool SpeakTurkishCaptionsDirectly { get; init; }
     public bool ShowInterfaceFallback { get; init; } = true;
     public Action<string?, int, long>? SpeakerObservation { get; set; }
     public Func<string, bool>? KnownSpeaker { get; set; }
@@ -159,7 +160,8 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
         // Prefer a real subtitle when gameplay instructions share the crop.
         // An isolated instruction may still be shown visually.
         var dialogue = new Reading(cleaned.Lines.Where(line => !DialogueTextFilter.IsInterface(line.Text) &&
-            (ShowInterfaceFallback || !DialogueTextFilter.IsPositionedInterface(line, area)))).SubtitleBlock(area);
+            (!SpeakTurkishCaptionsDirectly || !DialogueTextFilter.IsTurkishInterface(line.Text)) &&
+            ((ShowInterfaceFallback && !SpeakTurkishCaptionsDirectly) || !DialogueTextFilter.IsPositionedInterface(line, area)))).SubtitleBlock(area);
 
         lock (gate)
         {
@@ -169,7 +171,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
             var now = Environment.TickCount64;
             var recentSpeech = lastDispatchedSpeech.Length > 0 &&
                 now - lastDispatchedSpeechSeen <= ReadingTime(lastDispatchedSpeech);
-            var visualFallback = ShowInterfaceFallback && !IsTranslating;
+            var visualFallback = ShowInterfaceFallback && !SpeakTurkishCaptionsDirectly && !IsTranslating;
             var reading = dialogue.Lines.Count > 0 || !visualFallback ? dialogue : cleaned.SubtitleBlock(area);
             var detected = dialogue.Box?.PlacedIn(area);
             Volatile.Write(ref currentSubtitle, detected is { } position
@@ -221,7 +223,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
                     if (requestSpeech)
                     {
                         lastSpeechRequested = number;
-                        if (KeepPendingDialogue)
+                        if (KeepPendingDialogue || SpeakTurkishCaptionsDirectly)
                         {
                             if (pendingDialogue.Count == DialogueBacklog)
                             {
@@ -238,7 +240,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
                     }
                     var current = session;
                     lineOnScreen = number;
-                    TranslationStarting?.Invoke();
+                    if (!SpeakTurkishCaptionsDirectly) TranslationStarting?.Invoke();
                     // Çevirmen burada, istek sırasıyla çağrılır (ayrı görevle başlatılsa sıra karışabilirdi).
                     // Çeviri hemen bittiyse kendini zaten listeden çıkarmıştır; yeniden eklenmez.
                     var box = reading.Box?.PlacedIn(area).CenteredOnScreen();
@@ -283,7 +285,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
             {
                 translations.Remove(number);
                 if (ReferenceEquals(latestTranslation, tokenSource)) latestTranslation = null;
-                if (KeepPendingDialogue && speechEligible && current == session)
+                if ((KeepPendingDialogue || SpeakTurkishCaptionsDirectly) && speechEligible && current == session)
                     CompletePendingDialogue(number, translated, current);
             }
             tokenSource.Dispose();
@@ -324,6 +326,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
+            if (SpeakTurkishCaptionsDirectly) return speechEligible ? source : null;
             var contextual = input != source;
             var translation = contextual && translator.TryGetManualTranslation(source, out var manual)
                 ? Task.FromResult(manual) : translator.TranslateAsync(input, token);
@@ -396,7 +399,8 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
     private void DispatchSpeech(Action<IReadOnlyList<SpokenLine>, Func<bool>> speech, string source,
         string translated, Func<bool> canStart, long? deadline = null, long? observedMs = null, int? originalTurn = null)
     {
-        var lines = translator.SpokenLines(source, translated);
+        var lines = SpeakTurkishCaptionsDirectly ? SubtitleDialogue.Parse(source, source, KnownSpeaker) :
+            translator.SpokenLines(source, translated);
         if (KnownSpeaker is { } known)
         {
             var catalogLines = SubtitleDialogue.Parse(source, translated, known);
@@ -411,6 +415,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
             ? EstimateCaptionTurnEnds(source, spoken, observed) : null;
         speech(spoken.Select((line, index) => line with
         {
+            ForceNarrator = SpeakTurkishCaptionsDirectly && line.Speaker is null,
             TurnId = Interlocked.Increment(ref nextTurnId), ObservedMs = observedMs,
             DiagnosticId = lineId, PlayBeforeMs = deadline, EstimatedSourceEndMs = estimatedEnds?[index],
             OriginalTurn = spoken.Count == 1 && line.Speaker is not null ? originalTurn : null

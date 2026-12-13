@@ -333,6 +333,7 @@ public sealed class VoiceCast
     public DubbingVoice VoiceFor(SpokenLine line, out bool assigned)
     {
         assigned = false;
+        if (line.ForceNarrator) return Narrator;
         if (!string.IsNullOrWhiteSpace(line.Speaker))
         {
             var group = GenericSpeakerGroup(line.Speaker);

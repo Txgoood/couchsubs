@@ -48,6 +48,23 @@ internal static partial class DialogueTextFilter
         return InterfaceCommand().IsMatch(text) || HudObjective().IsMatch(text);
     }
 
+    private static readonly HashSet<string> TurkishMenuLabels = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ana menü", "ayarlar", "harita", "çevrimiçi", "erişilebilirlik", "altyazılar", "ses ayarları",
+        "grafik ayarları", "oyuna devam et", "oyundan çık", "oyunu kaydet", "oyunu yükle", "kontroller",
+        "hikâye modu", "hikaye modu", "görevler", "görev başarısız", "görev tamamlandı", "haritayı aç"
+    };
+
+    public static bool IsTurkishInterface(string raw)
+    {
+        var text = raw.Trim();
+        return TurkishMenuLabels.Contains(text) ||
+            (text.StartsWith("Görev:", StringComparison.OrdinalIgnoreCase) ||
+             text.StartsWith("Hedef:", StringComparison.OrdinalIgnoreCase)) ||
+            text.EndsWith("tuşuna bas", StringComparison.OrdinalIgnoreCase) ||
+            text.EndsWith("tuşunu basılı tut", StringComparison.OrdinalIgnoreCase);
+    }
+
     public static bool IsPositionedInterface(TextLine line, TextBox area)
     {
         if (line.Box is not { } relative || SpeakerPrefix().IsMatch(line.Text) || DialogueOcr.IsNamedTurn(line.Text))

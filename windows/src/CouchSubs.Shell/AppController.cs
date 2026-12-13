@@ -139,7 +139,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
         console = store.Load<RegisteredConsole>(StoreKeys.Console);
         tv = store.Load<LgTv>(StoreKeys.Tv);
         settings = settingsStore.Load();
-        OcrMissing = !services.HasOcrLanguage(settings.SourceLanguage);
+        OcrMissing = !services.HasOcrLanguage(SubtitleOcrLanguage);
         var dubbing = GameCastLibrary.InitializeGtaCatalog(settings.Dubbing);
         if (!ReferenceEquals(dubbing, settings.Dubbing))
         {
@@ -173,12 +173,15 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
     public void EnterPcMode()
     {
         Settings = settings with { Source = GameSource.Pc };
-        if (!ModelInstalled) StartModelDownload();
+        if (!DirectTurkishCaptions && !ModelInstalled) StartModelDownload();
         Step = OnboardingStep.Done;
     }
 
     public bool IsPcMode => settings.Source == GameSource.Pc;
-    public bool SpeakerTrackingAvailable => IsPcMode ? PxPlaySpeakerAvailable :
+    public bool DirectTurkishCaptions => IsPcMode && settings.Dubbing.UsesDirectTurkishCaptions;
+    private string SubtitleOcrLanguage => DirectTurkishCaptions ? "tr" : settings.SourceLanguage;
+    private bool AutoWorldTextActive => !DirectTurkishCaptions && settings.AutoWorldText;
+    public bool SpeakerTrackingAvailable => IsPcMode ? !DirectTurkishCaptions && PxPlaySpeakerAvailable :
         services.SpeakerDetector?.BuiltInAvailable == true && services.NeuralSpeech is not null;
     public bool PxPlaySpeakerAvailable => IsPcMode && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348) &&
         services.PxPlayAudio is not null && services.SpeakerDetector is not null && services.NeuralSpeech is not null;
@@ -243,8 +246,22 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
             server.SendStyle(value.Style);
             if (old.Style.Timing != value.Style.Timing && pipeline is not null)
                 pipeline.TimingMode = value.Style.Timing;
-            if (old.SourceLanguage != value.SourceLanguage) OcrMissing = !services.HasOcrLanguage(value.SourceLanguage);
+            if (old.SourceLanguage != value.SourceLanguage) OcrMissing = !services.HasOcrLanguage(SubtitleOcrLanguage);
             if (old.Dubbing != value.Dubbing) DubbingSettingsChanged(old.Dubbing);
+            var directChanged = (old.Source == GameSource.Pc && old.Dubbing.UsesDirectTurkishCaptions) != DirectTurkishCaptions;
+            if (directChanged)
+            {
+                Changed(nameof(DirectTurkishCaptions), nameof(SpeakerTrackingAvailable));
+                OcrMissing = !services.HasOcrLanguage(SubtitleOcrLanguage);
+                screenWork?.Cancel();
+                screenWork = null;
+                HideScreen();
+                ClearWorldOverlay();
+                pcCaption = null;
+                PcSubtitleClear?.Invoke();
+                dubber?.Stop();
+                RefreshPxPlayAudio();
+            }
             var gameChanged = !string.Equals(old.Dubbing.ActiveGame, value.Dubbing.ActiveGame,
                 StringComparison.OrdinalIgnoreCase);
             if (gameChanged)
@@ -260,7 +277,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
             {
                 ClearWorldOverlay();
             }
-            if (isRunning && (old.SourceLanguage != value.SourceLanguage || old.TargetLanguage != value.TargetLanguage
+            if (isRunning && (directChanged || old.SourceLanguage != value.SourceLanguage || old.TargetLanguage != value.TargetLanguage
                               || old.OnlineTranslation != value.OnlineTranslation || old.AutoWorldText != value.AutoWorldText
                               || old.PcPerformanceProfile != value.PcPerformanceProfile
                               || (gameChanged && HasTranslationMemory)))
@@ -736,7 +753,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
     public void RefreshTextRecognition()
     {
         if (isRunning) MakePipeline();
-        else OcrMissing = !services.HasOcrLanguage(settings.SourceLanguage);
+        else OcrMissing = !services.HasOcrLanguage(SubtitleOcrLanguage);
     }
 
     /// <summary>Çeviri bilgisayarda da gösterilecekse (metin, kalma süresi ms) ile çağrılır.</summary>
@@ -748,6 +765,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
     /// </summary>
     public async Task<ExtraRegionOutcome> TranslateExtraRegionAsync(int slot)
     {
+        if (DirectTurkishCaptions) return ExtraRegionOutcome.DirectDubbing;
         if (settings.ExtraRegion(slot) is not { } region) return ExtraRegionOutcome.NotConfigured;
         if (await CaptureSnapshotAsync() is not { } frame) return ExtraRegionOutcome.NotRunning;
         var target = settings.ExtraTarget(slot);
@@ -763,6 +781,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
 
     private async Task<(ExtraRegionOutcome Outcome, RegionTranslation.Result? Result)> RunRegionAsync(Frame frame, CropRegion region, bool toTv, bool toPcPopup)
     {
+        if (DirectTurkishCaptions) return (ExtraRegionOutcome.DirectDubbing, null);
         var reader = activeReader;
         if (!isRunning || reader is null) return (ExtraRegionOutcome.NotRunning, null);
         var generation = Volatile.Read(ref sessionGeneration);
@@ -787,6 +806,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
             {
                 return (ExtraRegionOutcome.Failed, null);
             }
+            if (DirectTurkishCaptions) return (ExtraRegionOutcome.DirectDubbing, null);
             if (!IsCurrentSession(generation)) return (ExtraRegionOutcome.NotRunning, null);
             if (result is null)
             {
@@ -807,7 +827,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
             }
             post(() =>
             {
-                if (!IsCurrentSession(generation)) return;
+                if (!IsCurrentSession(generation) || DirectTurkishCaptions) return;
                 LastSource = result.Source;
                 LastTranslation = result.Translation;
                 foreach (var block in blocks) RecordRecentTranslation(block);
@@ -843,6 +863,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
     /// </summary>
     public async Task<ScreenOutcome> TranslateScreenAsync()
     {
+        if (DirectTurkishCaptions) return ScreenOutcome.DirectDubbing;
         var reader = activeReader;
         if (!isRunning || reader is null) return ScreenOutcome.NotRunning;
         if (screenWork is { } running)
@@ -1249,9 +1270,9 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
                         var inspection = Volatile.Read(ref inspectionCapture) != 0;
                         var manual = Volatile.Read(ref screenWork) is not null || Volatile.Read(ref manualOverlay) is not null;
                         var world = Volatile.Read(ref worldOverlay) is not null || now < Volatile.Read(ref fastCaptureUntil);
-                        var adaptive = settings.PcPerformanceProfile && settings.AutoWorldText;
+                        var adaptive = settings.PcPerformanceProfile && AutoWorldTextActive;
                         var fullInterval = inspection || manual ? 130 : adaptive
-                            ? Volatile.Read(ref pcFullCaptureInterval) : world ? 400 : settings.AutoWorldText ? 1200 : 2500;
+                            ? Volatile.Read(ref pcFullCaptureInterval) : world ? 400 : AutoWorldTextActive ? 1200 : 2500;
                         if (lastError is not null || lastFullCapture == 0 || now - lastFullCapture >= fullInterval)
                         {
                             var started = Stopwatch.GetTimestamp();
@@ -1298,7 +1319,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
     private void RefreshPxPlayAudio()
     {
         if (!IsPcMode || pcCaptureCancellation is null) return;
-        if (!settings.Dubbing.Enabled || !settings.Dubbing.AutoSpeakerTracking ||
+        if (DirectTurkishCaptions || !settings.Dubbing.Enabled || !settings.Dubbing.AutoSpeakerTracking ||
             settings.Dubbing.SpeechDetection == SpeechDetectionEngine.TextOnly)
         {
             if (CancelPxPlayAudio())
@@ -1506,28 +1527,31 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
         worldWork.Cancel();
         worldWork = new CancellationTokenSource();
         worldTextStability = new();
-        worldReader = settings.AutoWorldText ? services.MakeReader(settings.SourceLanguage) : null;
-        worldTranslator = settings.AutoWorldText ? MakeScreenTranslator(scope) : null;
+        var direct = DirectTurkishCaptions;
+        var ocrLanguage = SubtitleOcrLanguage;
+        worldReader = AutoWorldTextActive ? services.MakeReader(settings.SourceLanguage) : null;
+        worldTranslator = AutoWorldTextActive ? MakeScreenTranslator(scope) : null;
         nextWorldScan = default;
         nextDetailedPcScan = default;
         pcScanPolicy.Reset();
         Volatile.Write(ref pcFullCaptureInterval, 500);
         changedWorldRegions.Clear();
-        ActiveSourceLanguage = settings.SourceLanguage;
-        var reader = services.MakeReader(settings.SourceLanguage);
+        ActiveSourceLanguage = ocrLanguage;
+        var reader = direct && !services.HasOcrLanguage(ocrLanguage) ? null : services.MakeReader(ocrLanguage);
         activeReader = reader;
-        OcrMissing = reader is null || !services.HasOcrLanguage(settings.SourceLanguage);
+        OcrMissing = reader is null || !services.HasOcrLanguage(ocrLanguage);
         if (reader is null) return;
-        var onlineKey = OnlineTranslationActive ? store.Load<string>(StoreKeys.DeepLKey) : null;
+        var onlineKey = !direct && OnlineTranslationActive ? store.Load<string>(StoreKeys.DeepLKey) : null;
         OnlineKeyState? lastOnlineError = null;
-        var built = new SubtitlePipeline(reader, WithMemory(MakeTranslator(), scope), server,
+        var built = new SubtitlePipeline(reader, direct ? new UnavailableTranslator(TranslatorStatus.Unsupported) : WithMemory(MakeTranslator(), scope), server,
             IsPcMode ? new ReadScheduler(deepEvery: 6) : new ReadScheduler())
         {
+            SpeakTurkishCaptionsDirectly = direct,
             TimingMode = settings.Style.Timing,
-            UseEnglishDialogueContext = string.Equals(scope.SourceLanguage, "en", StringComparison.OrdinalIgnoreCase) &&
+            UseEnglishDialogueContext = !direct && string.Equals(scope.SourceLanguage, "en", StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(scope.TargetLanguage, "tr", StringComparison.OrdinalIgnoreCase),
             KeepPendingDialogue = IsPcMode,
-            ShowInterfaceFallback = !(IsPcMode && worldReader is not null),
+            ShowInterfaceFallback = !direct && !(IsPcMode && worldReader is not null),
             UseGtaNicknameColors = settings.Dubbing.Cast.UsesGtaCatalog,
             KnownSpeaker = label =>
             {
@@ -1730,7 +1754,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
     private void RefreshTranslatorStatus()
     {
         var translation = services.Translation;
-        TranslatorStatus = OnlineTranslationActive ? TranslatorStatus.Ready
+        TranslatorStatus = DirectTurkishCaptions ? TranslatorStatus.Ready : OnlineTranslationActive ? TranslatorStatus.Ready
             : !translation.IsSupported(settings.SourceLanguage, settings.TargetLanguage) ? TranslatorStatus.Unsupported
             : translation.IsInstalled(settings.SourceLanguage, settings.TargetLanguage) ? TranslatorStatus.Ready
             : TranslatorStatus.NeedsDownload;
@@ -1770,7 +1794,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
 
     private void ScheduleWorldText(Frame frame, Frame? previousFrame)
     {
-        if (!settings.AutoWorldText || worldReader is null || worldTranslator is null) return;
+        if (!AutoWorldTextActive || worldReader is null || worldTranslator is null) return;
         if (screenWork is not null || DateTime.UtcNow < screenShownUntil) return;
         var adaptive = IsPcMode && settings.PcPerformanceProfile;
         var scanTick = Environment.TickCount64;
@@ -1974,7 +1998,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
         if (latest is null) return;
         var previous = LastFrame;
         LastFrame = latest;
-        if (IsPcMode && settings.PcPerformanceProfile && settings.AutoWorldText)
+        if (IsPcMode && settings.PcPerformanceProfile && AutoWorldTextActive)
         {
             if (pcScanPolicy.Observe(latest, Environment.TickCount64)) worldScanWork?.Cancel();
             Volatile.Write(ref pcFullCaptureInterval, pcScanPolicy.FullCaptureInterval);
@@ -2619,7 +2643,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
         // voice embedding result; never invent a real character name.
         var recent = services.SpeakerDetector?.Latest;
         string? candidate = null;
-        if (settings.Source == GameSource.Pc && settings.Dubbing.AutoSpeakerTracking && canStart() &&
+        if (!DirectTurkishCaptions && settings.Source == GameSource.Pc && settings.Dubbing.AutoSpeakerTracking && canStart() &&
             recent is { FromReferenceBank: true, Confidence: >= 0.90f and <= 1f })
             candidate = recent.Name;
         else if (settings.Source == GameSource.Ps5 && settings.Dubbing.AutoSpeakerTracking)
@@ -2887,7 +2911,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
 }
 
 /// <summary>Ek bölgenin tek seferlik çevirisinin sonucu.</summary>
-public enum ExtraRegionOutcome { Shown, NoText, NotConfigured, NotRunning, Busy, TranslatorUnavailable, Failed }
+public enum ExtraRegionOutcome { Shown, NoText, NotConfigured, NotRunning, Busy, TranslatorUnavailable, Failed, DirectDubbing }
 
 /// <summary>"Ekranı çevir"in sonucu; <see cref="Cleared"/>: TV'deki çeviriler kaldırıldı ya da süren iş iptal edildi.</summary>
-public enum ScreenOutcome { Shown, NoText, Cleared, NotRunning, TranslatorUnavailable, Failed }
+public enum ScreenOutcome { Shown, NoText, Cleared, NotRunning, TranslatorUnavailable, Failed, DirectDubbing }

@@ -434,6 +434,40 @@ public class AppControllerTests
     }
 
     [Fact]
+    public async Task DirectTurkishDubbingKeepsTranslationPreferencesAndBlocksScreenHotkeys()
+    {
+        var settings = new MemorySettings();
+        settings.Save(new UserSettings
+        {
+            Source = GameSource.Pc,
+            AutoWorldText = true,
+            SourceLanguage = "en",
+            Dubbing = new() { ActiveGame = "GTA", DirectTurkishCaptionGames = ["gta"] }
+        });
+        using var controller = Make(settings: settings);
+        Assert.True(controller.DirectTurkishCaptions);
+        Assert.True(controller.Settings.AutoWorldText);
+        Assert.Equal("en", controller.Settings.SourceLanguage);
+        Assert.Equal(ScreenOutcome.DirectDubbing, await controller.TranslateScreenAsync());
+        Assert.Equal(ExtraRegionOutcome.DirectDubbing, await controller.TranslateExtraRegionAsync(0));
+        Assert.Equal(ExtraRegionOutcome.DirectDubbing,
+            (await controller.TranslateAreaAsync(Frame.Blank(10, 10), new CropRegion())).Outcome);
+
+        controller.Settings = controller.Settings with
+        {
+            Dubbing = controller.Settings.Dubbing with { ActiveGame = "Another game" }
+        };
+        Assert.False(controller.DirectTurkishCaptions);
+        Assert.True(controller.Settings.AutoWorldText);
+        Assert.Equal(ScreenOutcome.NotRunning, await controller.TranslateScreenAsync());
+        controller.Settings = controller.Settings with
+        {
+            Dubbing = controller.Settings.Dubbing with { ActiveGame = "GTA" }, Source = GameSource.Ps5
+        };
+        Assert.False(controller.DirectTurkishCaptions);
+    }
+
+    [Fact]
     public async Task PcModeCapturesSelectedMonitorWithoutOpeningPs5Stream()
     {
         var services = new FakeServices();

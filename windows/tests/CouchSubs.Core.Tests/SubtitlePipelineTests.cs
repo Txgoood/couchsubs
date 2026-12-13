@@ -122,6 +122,53 @@ internal sealed class FakeSender : ISubtitleSender
 
 public class SubtitlePipelineTests
 {
+    [Theory]
+    [InlineData("LUCIA: Çok geç kaldık.", "LUCIA", "Çok geç kaldık.")]
+    [InlineData("- Çok geç kaldık.", null, "Çok geç kaldık.")]
+    [InlineData("Çok geç kaldık.", null, "Çok geç kaldık.")]
+    public async Task DirectTurkishCaptionDoesNotTranslateOrDrawAnotherSubtitle(
+        string caption, string? expectedSpeaker, string expectedSpeech)
+    {
+        var sender = new FakeSender();
+        var pipeline = new SubtitlePipeline(new FakeReader(caption, caption, caption),
+            new FakeTranslator { Error = new InvalidOperationException("Translator must not run") }, sender)
+        {
+            SpeakTurkishCaptionsDirectly = true
+        };
+        var spoken = new List<SpokenLine>();
+        var translations = 0;
+        pipeline.TranslationStarting += () => translations++;
+        pipeline.SpeechReady += (lines, _) => spoken.AddRange(lines);
+        await Run(pipeline, 3);
+
+        var line = Assert.Single(spoken);
+        Assert.Equal(expectedSpeaker, line.Speaker);
+        Assert.Equal(expectedSpeech, line.Turkish);
+        Assert.Equal(expectedSpeaker is null, line.ForceNarrator);
+        Assert.Empty(sender.Sent);
+        Assert.Equal(0, translations);
+    }
+
+    [Theory]
+    [InlineData("Ayarlar")]
+    [InlineData("Görev: Garaja git.")]
+    [InlineData("Haritayı aç")]
+    public async Task DirectTurkishCaptionModeSkipsInterfaceText(string menu)
+    {
+        var sender = new FakeSender();
+        var translator = new GatedTranslator();
+        var pipeline = new SubtitlePipeline(new FakeReader(menu, menu, menu), translator, sender)
+        {
+            SpeakTurkishCaptionsDirectly = true
+        };
+        var spoken = new List<SpokenLine>();
+        pipeline.SpeechReady += (lines, _) => spoken.AddRange(lines);
+        await Run(pipeline, 3);
+        Assert.Empty(spoken);
+        Assert.Empty(sender.Sent);
+        Assert.Empty(translator.Requested);
+    }
+
     private sealed class DialogueTranslator : ITextTranslator
     {
         public Task<string> TranslateAsync(string text, CancellationToken cancellationToken = default) =>
