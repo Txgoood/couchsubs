@@ -13,7 +13,7 @@ namespace CouchSubs.App.Services;
 /// gerekmeden okunur; kural yönetici izniyle (UAC) netsh ile eklenir.
 /// </summary>
 /// <remarks>
-/// Velopack uygulamayı %LOCALAPPDATA%\CouchSubsApp\current\CouchSubs.exe yoluna kurar ve güncellemede aynı klasörü
+/// Velopack uygulamayı %LOCALAPPDATA%\CouchSubsTxgoood\current\CouchSubs.exe yoluna kurar ve güncellemede aynı klasörü
 /// yeniler; yol sürümle değişmediği için kural güncellemelerden sonra da geçerli kalır.
 /// </remarks>
 internal sealed class WindowsFirewall : IFirewall

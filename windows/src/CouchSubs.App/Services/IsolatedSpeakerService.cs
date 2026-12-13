@@ -48,7 +48,6 @@ internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
     public static bool ExplicitlyEnabled => HasReferenceBank ||
         string.Equals(Environment.GetEnvironmentVariable("COUCHSUBS_ENABLE_ISOLATED_SPEAKER"), "1", StringComparison.Ordinal);
     private readonly object gate = new();
-    private readonly SpeakerWorkerCircuitBreaker breaker = new();
     private Channel<Packet>? queue;
     private CancellationTokenSource? shutdown;
     private Process? process;
@@ -159,7 +158,6 @@ internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
         {
             if ((!external && !ExplicitlyEnabled) || !SherpaSpeakerService.IsBundled) return;
             if (shutdown is not null) return;
-            breaker.ResetForNewSession();
             latest = new(null, SpeakerIdentitySource.Uncertain, 0);
             latestAt = 0;
             shutdown = new CancellationTokenSource();
@@ -232,6 +230,8 @@ internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
     public void Stop()
     {
         CancellationTokenSource? cancel;
+        Task? pending;
+        Task cancellation;
         Process? child;
         lock (gate)
         {
@@ -239,6 +239,12 @@ internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
             queue = null;
             cancel = shutdown;
             shutdown = null;
+            pending = task;
+            task = null;
+            scope++;
+            acousticMatches.Clear();
+            originalEmotion = null;
+            cancellation = cancel?.CancelAsync() ?? Task.CompletedTask;
             child = process;
             process = null;
             external = false;
@@ -246,15 +252,13 @@ internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
             latest = new(null, SpeakerIdentitySource.Uncertain, 0);
             latestAt = 0;
         }
-        cancel?.Cancel();
         Kill(child);
         // Do not block UI or PS5 callback while the background worker ends.
         if (cancel is not null)
         {
-            var pending = task;
             _ = Task.Run(async () =>
             {
-                try { if (pending is not null) await pending.ConfigureAwait(false); }
+                try { await Task.WhenAll(cancellation, pending ?? Task.CompletedTask).ConfigureAwait(false); }
                 catch (Exception) { }
                 cancel.Dispose();
             });
@@ -263,21 +267,23 @@ internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
 
     private async Task RunAsync(ChannelReader<Packet> reader, bool external, CancellationToken token)
     {
+        // A worker finishing after a restart must never trip the new session's breaker.
+        var breaker = new SpeakerWorkerCircuitBreaker();
         var tryGpu = external || HasReferenceBank;
-        await RunWorkerAsync(reader, token, external, allowGpu: tryGpu).ConfigureAwait(false);
+        await RunWorkerAsync(reader, token, external, breaker, allowGpu: tryGpu).ConfigureAwait(false);
         if (tryGpu && !token.IsCancellationRequested && breaker.CanSend)
         {
             lock (gate) latestAt = 0;
-            await RunWorkerAsync(reader, token, external, allowGpu: false).ConfigureAwait(false);
+            await RunWorkerAsync(reader, token, external, breaker, allowGpu: false).ConfigureAwait(false);
         }
     }
 
-    private async Task RunWorkerAsync(ChannelReader<Packet> reader, CancellationToken token, bool external, bool allowGpu)
+    private async Task RunWorkerAsync(ChannelReader<Packet> reader, CancellationToken token, bool external, SpeakerWorkerCircuitBreaker breaker, bool allowGpu)
     {
         Process? child = null;
         try
         {
-            if (!breaker.CanSend) return;
+            if (token.IsCancellationRequested || !breaker.CanSend) return;
             var exe = Environment.ProcessPath;
             if (string.IsNullOrWhiteSpace(exe)) return;
             child = new Process

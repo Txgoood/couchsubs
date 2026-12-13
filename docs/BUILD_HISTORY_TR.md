@@ -228,3 +228,7 @@ Paketlere gizlilik, lisans ve [geri dönüş](ROLLBACK_TR.md) belgeleri eklendi.
 ## Build 236 — Windows 0.3.86 ve webOS 0.9.114
 
 Hızlı OCR sırasında replik numarası ayrılır. İsim ancak ikinci gözlemle doğrulanır. Sentez biterken hazır olan duygu sonucu aynı repliğin ses zarfına uygulanabilir. İkinci sentez istenmez.
+
+## Build 237 — Windows 0.3.87 ve webOS 0.9.115
+
+Yalıtılmış konuşmacı işçisinin hata sayacı oturum bazlı. Kapanış doğru görev ve iptal kaynağıyla eşleştirildi. Önceki ses örnekleri ve kararları yeni oturumda geçerli değil. Android iş akışı Maven 429 yanıtında sınırlı tekrar yapar.

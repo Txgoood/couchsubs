@@ -81,3 +81,7 @@ Release derlemesi temiz. 988 .NET testi geçti, Windows gerektiren 4 test atland
 ## 236
 
 İlk koşuda TV kurulum testindeki 200 ms sanal bekleme sınırı aşıldı. Testte zamanlayıcı beklemesi kaldırıldı ve üç sürüm sorgusu doğrulandı. Üretim süresi aynı. Tekrar koşulan 571 çekirdek testi ve kalan paketlerle toplam 1.020 .NET testi geçti, 4 Windows testi atlandı. 17 Python testi ve TV protokol testi geçti. İki saatlik testin sonucu ayrı kaydedilecek.
+
+## 237
+
+Tam çözüm temiz derlendi, tek koşuda 1.020 .NET testi geçti ve 4 Windows testi atlandı. Gradle komutuna taklit yanıtlarla başarı, geçici 429, kalıcı 429 ve derleyici hatası verildi. Sırasıyla 1, 2, 3 ve 1 çağrı gözlendi.

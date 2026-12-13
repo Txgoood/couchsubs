@@ -36,7 +36,17 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         working-directory: tv-android
         run: |
-          gradle assembleRelease --no-daemon
+          set -eo pipefail
+          # Retry transient Maven throttling only. A compile or test failure must stop immediately.
+          for attempt in 1 2 3; do
+            if gradle assembleRelease --no-daemon 2>&1 | tee "$RUNNER_TEMP/gradle-build.log"; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ] || ! grep -Eq 'status code 429|429 Too Many Requests' "$RUNNER_TEMP/gradle-build.log"; then
+              exit 1
+            fi
+            sleep "$((30 * attempt))"
+          done
           mkdir -p ../dist
           cp app/build/outputs/apk/release/*.apk ../dist/CouchSubs-androidtv.apk
       - uses: actions/upload-artifact@v4
