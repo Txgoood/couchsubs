@@ -26,6 +26,8 @@ public class DubberTests
         dubber.Speak([new("I see.", "Anlıyorum.", "Elyndra") { OriginalTurn = 34 }]);
         await WaitUntil(() => audio.Played == 1);
         Assert.Equal(2, calls);
+        Assert.Contains("altyazı etiketi", dubber.LastPlaybackSummary);
+        Assert.Contains("orijinal ses duygusu", dubber.LastPlaybackSummary);
         Assert.Single(synth.Calls);
         Assert.NotEmpty(audio.LastWav);
     }

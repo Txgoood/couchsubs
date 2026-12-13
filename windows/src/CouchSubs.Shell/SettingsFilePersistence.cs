@@ -64,6 +64,7 @@ public static class SettingsFilePersistence
         cast is { Assignments: not null, Groups: not null, SuggestedNames: not null,
             LockedVoices: not null, AcousticMatchedVoices: not null, Aliases: not null, RemovedNames: not null,
             AddedAt: not null, LastSpokenAt: not null } &&
+        Pronunciation.Valid(cast.Pronunciations) &&
         cast.SuggestedNames.Keys.Distinct(StringComparer.OrdinalIgnoreCase).Count() == cast.SuggestedNames.Count &&
         cast.Aliases.Values.All(value => !string.IsNullOrWhiteSpace(value)) &&
         cast.Assignments.Values.All(voice => Enum.IsDefined(voice)) &&

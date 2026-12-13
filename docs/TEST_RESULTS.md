@@ -85,3 +85,7 @@ Release derlemesi temiz. 988 .NET testi geçti, Windows gerektiren 4 test atland
 ## 237
 
 Tam çözüm temiz derlendi, tek koşuda 1.020 .NET testi geçti ve 4 Windows testi atlandı. Gradle komutuna taklit yanıtlarla başarı, geçici 429, kalıcı 429 ve derleyici hatası verildi. Sırasıyla 1, 2, 3 ve 1 çağrı gözlendi.
+
+## 238 · Test adayı
+
+Windows çözümü .NET 10.0.405 ile Linux üzerinde Release olarak uyarısız derlendi. Çekirdek 571, Remote Play 31, Shell 283, çeviri 115 ve TV kurulum 27 olmak üzere toplam 1.027 test geçti. Windows yerel DLL gerektiren 4 Remote Play testi Linux'ta atlandı. Gerçek OPUS-MT, Silero ve Sherpa modelleri kullanıldı. Son replik özetinin eklenmesi ardından 283 Shell testi tekrar geçti. PS5 ve TV donanımı kapsam dışı.

@@ -58,7 +58,7 @@ public static class GameCastLibrary
 
         var cast = backup.Cast;
         static bool InvalidVoice(DubbingVoice? voice) => voice.HasValue && !Enum.IsDefined(voice.Value);
-        if (cast.Assignments is null || cast.Groups is null ||
+        if (!Pronunciation.Valid(cast.Pronunciations) || cast.Assignments is null || cast.Groups is null ||
             cast.SuggestedNames is null || cast.Aliases is null || cast.RemovedNames is null ||
             cast.AddedAt is null || cast.LastSpokenAt is null || cast.LockedVoices is null ||
             cast.AcousticMatchedVoices is null ||
@@ -162,6 +162,7 @@ public static class GameCastLibrary
         if (settings.Cast.Assignments.Count > 0 || settings.Cast.SuggestedNames.Count > 0)
             legacy.TryAdd(Normalize(settings.ActiveGame), settings.Cast.Copy());
         var cast = VoiceCast.CreateGtaCatalogCast();
+        cast.Pronunciations = new(settings.Cast.Pronunciations, StringComparer.OrdinalIgnoreCase);
         games[Normalize(settings.ActiveGame)] = cast.Copy();
         return settings with { Cast = cast, GameCasts = games, GtaCatalogLegacyCasts = legacy };
     }

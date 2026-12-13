@@ -178,6 +178,8 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
     }
 
     public bool IsPcMode => settings.Source == GameSource.Pc;
+    public bool SpeakerTrackingAvailable => IsPcMode ? PxPlaySpeakerAvailable :
+        services.SpeakerDetector?.BuiltInAvailable == true && services.NeuralSpeech is not null;
     public bool PxPlaySpeakerAvailable => IsPcMode && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348) &&
         services.PxPlayAudio is not null && services.SpeakerDetector is not null && services.NeuralSpeech is not null;
     public IReadOnlyList<GameDisplay> PcDisplays => services.GameScreen?.Displays() ?? [];
@@ -2291,6 +2293,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
                 : null;
             var profileNotice = services.SpeakerDetector?.ProfileNotice;
             return $"{health.Level}: {health.Summary}" + Environment.NewLine +
+                (dubber?.LastPlaybackSummary is { } playback ? playback + Environment.NewLine : "") +
                 (profileNotice is null ? "" : profileNotice + Environment.NewLine) +
                 (speaker is null ? "" : $"Sesinden tanınan karakter · {speaker} · skor %{latest!.Value.Score * 100:F1} · {latest.Value.Backend ?? "CPU"}" + Environment.NewLine) +
                 $"TTS ort.: {latency.AverageMs:F0} ms · en yüksek: {latency.PeakMs} ms · " +
@@ -2484,6 +2487,15 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
         cast.Remove(name);
         services.SpeakerDetector?.ForgetSpeaker(name);
         Settings = settings with { Dubbing = GameCastLibrary.SaveCurrent(settings.Dubbing with { Cast = cast }) };
+    }
+
+    public bool SavePronunciations(string game, string text)
+    {
+        if (game != settings.Dubbing.ActiveGame || Pronunciation.Parse(text) is not { } words) return false;
+        var cast = ActiveVoiceCast(settings.Dubbing);
+        cast.Pronunciations = words;
+        Settings = settings with { Dubbing = GameCastLibrary.SaveCurrent(settings.Dubbing with { Cast = cast }) };
+        return true;
     }
 
     public void AssignVoice(DubbingVoice voice, string name)

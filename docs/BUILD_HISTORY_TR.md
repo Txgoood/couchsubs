@@ -232,3 +232,7 @@ Hızlı OCR sırasında replik numarası ayrılır. İsim ancak ikinci gözlemle
 ## Build 237 — Windows 0.3.87 ve webOS 0.9.115
 
 Yalıtılmış konuşmacı işçisinin hata sayacı oturum bazlı. Kapanış doğru görev ve iptal kaynağıyla eşleştirildi. Önceki ses örnekleri ve kararları yeni oturumda geçerli değil. Android iş akışı Maven 429 yanıtında sınırlı tekrar yapar.
+
+## Build 238 — Windows 0.3.88 ve webOS 0.9.116
+
+Oyun bazlı telaffuz sözlüğü ve karakter yedeği, son replikte ses seçiminin kaynağı, çoklu konuşmacı güvenliği ayarı ve [PS5 kontrol listesi](PS5_USER_TESTS.md). Deneysel yerel konuşmacı analizi yalnız yalıtılmış işçi hazırsa seçilebilir. Bu bir geliştirme adayıdır.

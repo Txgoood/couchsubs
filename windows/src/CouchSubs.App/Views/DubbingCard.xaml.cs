@@ -95,8 +95,10 @@ public partial class DubbingCard : UserControl
         loading = true;
         var settings = controller.Settings.Dubbing;
         Enabled.IsChecked = settings.Enabled;
-        AutoSpeakerTracking.IsEnabled = controller.PxPlaySpeakerAvailable || NativeSpeakerSafetyPolicy.InProcessInferenceAllowed;
+        AutoSpeakerTracking.IsEnabled = controller.SpeakerTrackingAvailable;
         AutoSpeakerTracking.IsChecked = settings.AutoSpeakerTracking && AutoSpeakerTracking.IsEnabled;
+        MultiSpeakerSafety.IsChecked = settings.MultiSpeakerSafety;
+        InterruptionGuard.IsEnabled = !settings.MultiSpeakerSafety;
         InterruptionGuard.IsChecked = settings.InterruptionGuard;
         InterruptionStats.Text = controller.InterruptionGuardSummary;
         foreach (ComboBoxItem item in SpeechDetectionPicker.Items)
@@ -472,6 +474,13 @@ public partial class DubbingCard : UserControl
     {
         var game = controller?.Settings.Dubbing.ActiveGame;
         if (ReferenceEquals(displayedCast, cast) && displayedGame == game) return;
+        if (displayedGame != game || displayedCast is null ||
+            !cast.Pronunciations.OrderBy(p => p.Key).SequenceEqual(displayedCast.Pronunciations.OrderBy(p => p.Key)))
+        {
+            PronunciationText.Text = string.Join(Environment.NewLine,
+                cast.Pronunciations.OrderBy(p => p.Key).Select(p => $"{p.Key} = {p.Value}"));
+            PronunciationStatus.Text = "";
+        }
         if (displayedGame != game) Characters.SelectedItem = null;
         displayedCast = cast;
         displayedGame = game;
@@ -569,6 +578,17 @@ public partial class DubbingCard : UserControl
     {
         if (controller is null) return;
         InterruptionStats.Text = controller.InterruptionGuardSummary;
+    }
+
+    private void OnMultiSpeakerSafety(object sender, RoutedEventArgs e) =>
+        Update(s => s with { Dubbing = s.Dubbing with { MultiSpeakerSafety = MultiSpeakerSafety.IsChecked == true } });
+
+    private void OnSavePronunciations(object sender, RoutedEventArgs e)
+    {
+        if (controller is null || displayedGame is null) return;
+        PronunciationStatus.Text = controller.SavePronunciations(displayedGame, PronunciationText.Text)
+            ? "Telaffuzlar bu oyun için kaydedildi."
+            : "Oyun ve satırları kontrol et. En fazla 128 benzersiz kayıt, her alanda en fazla 64 harf, boşluk, nokta, kesme veya kısa çizgi kullan.";
     }
 
     private void OnSpeakerTracking(object sender, RoutedEventArgs e)

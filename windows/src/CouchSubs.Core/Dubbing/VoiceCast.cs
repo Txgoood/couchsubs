@@ -76,6 +76,7 @@ public static class DubbingVoices
 public sealed class VoiceCast
 {
     /// <summary>Adın büyük harfli biçimi → ses. Ayarlardan değiştirilebilir.</summary>
+    public Dictionary<string, string> Pronunciations { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, DubbingVoice> Assignments { get; init; } = new(StringComparer.Ordinal);
     public HashSet<string> LockedVoices { get; init; } = new(StringComparer.Ordinal);
     public HashSet<string> AcousticMatchedVoices { get; init; } = new(StringComparer.Ordinal);
@@ -472,6 +473,7 @@ public sealed class VoiceCast
 
     public VoiceCast Copy(bool? reserveGtaLeadVoices = null) => new()
     {
+        Pronunciations = new(Pronunciations, StringComparer.OrdinalIgnoreCase),
         Assignments = new Dictionary<string, DubbingVoice>(Assignments, StringComparer.Ordinal),
         LockedVoices = new(LockedVoices, StringComparer.Ordinal),
         AcousticMatchedVoices = new(AcousticMatchedVoices, StringComparer.Ordinal),

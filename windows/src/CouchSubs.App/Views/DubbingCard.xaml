@@ -206,8 +206,17 @@
                                   Unchecked="OnSpeakerTracking">
                             <TextBlock Text="Konuşmacı adını bulamazsa sesinden otomatik eşleştir (deneysel)" />
                         </CheckBox>
-                        <TextBlock Text="PC ekran yakalama modunda açık olan PXPlay'in oyun sesi karakter tanıma için kullanılır. GTA 6 kataloğu açıkken tutarlı isimli repliklerden profiller yerel olarak öğrenilir. Ayarı değiştirdikten sonra çeviriyi yeniden başlat."
+                        <TextBlock Text="PC ekran yakalama modunda açık olan PXPlay'in oyun sesi karakter tanıma için kullanılır. GTA 6 kataloğu açıkken tutarlı isimli repliklerden profiller yerel olarak öğrenilir. PS5 seçeneği yalnız yalıtılmış konuşmacı modeli etkinse kullanılabilir."
                                    Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                        <CheckBox x:Name="MultiSpeakerSafety" Content="Çoklu konuşmada yeni kişiyi ikinci ses gözlemiyle doğrula" Margin="0,4,0,6" Checked="OnMultiSpeakerSafety" Unchecked="OnMultiSpeakerSafety"/>
+                        <Expander Header="Oyuna özel telaffuz" Margin="0,6,0,12">
+                            <StackPanel>
+                                <TextBlock Text="Her satıra bir yazım ve okunuş gir. Örneğin Jason = Ceyson. Yalnız seslendirmede kullanılır." TextWrapping="Wrap" Style="{StaticResource HintText}"/>
+                                <TextBox x:Name="PronunciationText" AcceptsReturn="True" Height="96" MaxLength="17000" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Telaffuz listesi" />
+                                <Button Content="Telaffuzları kaydet" Click="OnSavePronunciations" HorizontalAlignment="Left" Margin="0,5,0,0"/>
+                                <TextBlock x:Name="PronunciationStatus" TextWrapping="Wrap" Style="{StaticResource HintText}"/>
+                            </StackPanel>
+                        </Expander>
                         <CheckBox x:Name="InterruptionGuard" Checked="OnInterruptionGuard"
                                   Unchecked="OnInterruptionGuard" Margin="0,6,0,5">
                             <TextBlock Text="Söz kesme durumunda yanlış karakter sesini engelle (deneysel)" />

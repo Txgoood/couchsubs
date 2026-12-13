@@ -190,7 +190,10 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
     private readonly List<PendingSpeech> queue = [];
     private sealed record PendingSpeech(SpokenLine Line, DubbingVoice? Preview, long SubmittedMs, Func<bool>? CanStart);
     private sealed record ReadySpeech(SpeechAudio Audio, bool Preview, long SubmittedMs, long SynthesizedMs,
-        SpokenLine Line, Func<bool>? CanStart, byte[]? PreparedWav, string? PreparedPath);
+        SpokenLine Line, Func<bool>? CanStart, byte[]? PreparedWav, string? PreparedPath,
+        DubbingVoice Voice, bool SourceEmotion);
+    public string? LastPlaybackSummary { get { lock (gate) return lastPlaybackSummary; } }
+    private string? lastPlaybackSummary;
     private readonly SmartDubbingTimingPolicy timingPolicy = new();
     private int lateLines;
     public bool SmartTiming { get; set; }
@@ -378,6 +381,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
             droppedLines += queue.Count;
             queue.Clear();
             preparedDuringPlayback = null;
+            lastPlaybackSummary = null;
             working = false;
             pcDialogueWorking = false;
             finishingExpressiveLine = false;
@@ -583,6 +587,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
         Func<bool>? canStart;
         CancellationTokenSource operationCancellation;
         DubbingVoice voice;
+        Dictionary<string, string> pronunciations;
         bool assigned = false;
         int scope;
         lock (gate)
@@ -594,6 +599,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
             operationCancellation = new CancellationTokenSource();
             activeLineCancellation = operationCancellation;
             scope = castScope;
+            pronunciations = cast.Pronunciations;
             voice = preview ?? cast.VoiceFor(line, out assigned);
         }
         if (!IsQueuedLineCurrent(line, submittedMs, canStart))
@@ -645,7 +651,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
             LiveDiagnostics.Record("dubbing.original_emotion_applied", source: original!.Emotion, score: original.Score,
                 character: original.Character, line: line.DiagnosticId ?? LiveDiagnostics.LineKey(line.Turkish));
         }
-        var text = SpeechText.Prepare(line.Turkish, emotion);
+        var text = SpeechText.Prepare(preview is null ? Pronunciation.Apply(line.Turkish, pronunciations) : line.Turkish, emotion);
         var url = new Uri($"http://127.0.0.1:{serverPort()}/voices/{voice.FileName()}.wav");
         return TrackSynth<ReadySpeech?>(async engine =>
         {
@@ -681,7 +687,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                     {
                         try
                         {
-                            var candidate = (await engine.SynthesizeAsync(SpeechText.Prepare(shorter, emotion), url, token))
+                            var candidate = (await engine.SynthesizeAsync(SpeechText.Prepare(Pronunciation.Apply(shorter, pronunciations), emotion), url, token))
                                 .Tightened().WithVoiceRate(voice.PlaybackRate()).SoftEdges();
                             if (delivery is { } retryStyle) candidate = OriginalEmotionDelivery.ApplyEnvelope(candidate, retryStyle);
                             if (candidate.Samples.Length > 0 && candidate.Duration < result.Duration &&
@@ -717,7 +723,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                         if (!disposed && number == generation) preparedPath = server().PrepareSpeech(preparedWav);
                 }
                 return new ReadySpeech(result, preview is not null, submittedMs, Environment.TickCount64,
-                    line, canStart, preparedWav, preparedPath);
+                    line, canStart, preparedWav, preparedPath, voice, delivery is not null);
             }
             catch (OperationCanceledException) when (operationCancellation.IsCancellationRequested)
             {
@@ -797,6 +803,10 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                     line: ready.Line.DiagnosticId ?? LiveDiagnostics.LineKey(ready.Line.Turkish));
             if (!ready.Preview)
             {
+                var source = ready.Line.IdentifiedByAudio ? "ses eşleşmesi" :
+                    string.IsNullOrWhiteSpace(ready.Line.Speaker) ? "varsayılan" : "altyazı etiketi";
+                var style = ready.SourceEmotion ? "orijinal ses duygusu" : "standart ses ayarı";
+                lastPlaybackSummary = $"Son replik · {ready.Line.Speaker ?? "Anlatıcı"} · {source} · {ready.Voice} · {style}";
                 PlaybackStarted?.Invoke(ready.Line);
                 if (disposed || number != generation) return;
                 var line = ready.Line.DiagnosticId ?? LiveDiagnostics.LineKey(ready.Line.Turkish);

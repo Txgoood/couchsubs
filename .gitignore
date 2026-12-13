@@ -10,3 +10,7 @@ mac/CouchSubs.xcodeproj/
 
 # Claude Code kişisel ayarları
 .claude/settings.local.json
+
+# Python test and audio probe caches
+__pycache__/
+*.py[cod]
