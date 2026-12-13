@@ -8,6 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="CouchSubs.Core.Tests" />
     <!-- Mac uygulamasıyla ortak tek kaynaklar: tasarım değerleri ve metinler. -->
     <EmbeddedResource Include="Dubbing/gta-vi-characters.json" LogicalName="gta-vi-characters.json" />
     <EmbeddedResource Include="..\..\..\design\tokens.json" LogicalName="tokens.json" />

@@ -70,7 +70,8 @@ public sealed class LiveServices : IAppServices
     public IPxPlayAudioCapture? PxPlayAudio { get; } = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348)
         ? new PxPlayAudioCapture() : null;
     public IGameScreenCapture? GameScreen { get; } = new WindowsGameScreenCapture();
-    public IUpdater? Updater { get; } = new Updater();
+    // Development builds have no signed release channel.
+    public IUpdater? Updater => null;
     public IFirewall? Firewall { get; } = new WindowsFirewall();
 
     public Task<IReadOnlyList<ConsoleInfo>> DiscoverConsolesAsync() => ConsoleDiscovery.DiscoverAsync();

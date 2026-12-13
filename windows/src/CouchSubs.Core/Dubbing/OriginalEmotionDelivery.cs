@@ -10,7 +10,7 @@ public static class OriginalEmotionDelivery
     public static OriginalDelivery? Resolve(SpokenLine line, OriginalEmotionResult? source, long now)
     {
         if (source is null || line.OriginalTurn is not int turn || line.IdentifiedByAudio ||
-            line.Speaker is not { } speaker || GtaCharacterCatalog.MatchSpeaker(speaker) != source.Character ||
+            line.Speaker is not { } speaker || OriginalEmotionPolicy.CueKey(speaker) != source.Character ||
             turn != source.Utterance || now < source.At || now - source.At > 1500 ||
             !float.IsFinite(source.Score) || source.Score is < .75f or > 1f) return null;
         OriginalDelivery? target = source.Emotion switch

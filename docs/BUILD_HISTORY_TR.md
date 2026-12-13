@@ -186,3 +186,9 @@ Elle geri eklenen karakterin silinmiş kaydı temizlenir. Bozuk akustik eşleşm
 ## Build 226 — Windows 0.3.76 ve webOS 0.9.104
 
 Önbellekteki aynı çıkarım iki kanıt sayılmaz. Tek ses tahmini birden çok konuşma sırasına atanmaz. Açık etiketler korunur.
+
+## Build 227 — Windows 0.3.77 ve webOS 0.9.105
+
+Etkin yalıtılmış ses işçisi, uygun PS5 ve harici kaynak akışlarında doğrulanmış isimli tek konuşma sırasını duygu modeline iletebilir. GTA dışındaki oyunlarda kayıtlı isim gerekir. Kısa, belirsiz veya geç sonuçlarda sesin mevcut metin ve akustik ayarları korunur. Ses işçisinin güvenlik koşulları değiştirilmedi.
+
+235 kapsamındaki kanal ayrımı öne alındı. Geliştirme sürümünde otomatik güncelleme kapalı. Windows paket kimliği CouchSubsTxgoood oldu. Önceki uygulamanın kurulumunun üzerine yazılmaz. Veri dizini aynı kaldığından iki sürümü aynı anda çalıştırmayın. Önce verilerinizi yedekleyin. İmzalı yeni dağıtım henüz yok.

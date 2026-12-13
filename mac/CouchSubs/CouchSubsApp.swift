@@ -1,16 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import Sparkle
+import AppKit
 import SwiftUI
 
 @main
 struct CouchSubsApp: App {
     @State private var model = Self.makeModel()
-    /// Sparkle: açılışta ve günde bir GitHub'daki son sürüme bakar; testlerde başlamaz.
-    private let updater = SPUStandardUpdaterController(
-        startingUpdater: ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil,
-        updaterDelegate: nil, userDriverDelegate: nil)
-
     /// Testler uygulamanın içinde çalışır. Gerçek Anahtarlığa dokunmazlar: imza farklı olunca macOS parola sorar ve test takılır.
     private static func makeModel() -> AppModel {
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil ? AppModel() : AppModel(store: EphemeralStore())
@@ -30,7 +25,7 @@ struct CouchSubsApp: App {
         .commands {
             CommandGroup(replacing: .appInfo) {
                 Button("About CouchSubs") { model.showAbout = true }
-                Button("Check for Updates…") { updater.checkForUpdates(nil) }
+                Button("Check for Updates…") { NSWorkspace.shared.open(AppIdentity.sourceURL.appendingPathComponent("releases")) }
             }
             CommandGroup(replacing: .appSettings) {
                 Button("Settings") { model.showSettings = true }

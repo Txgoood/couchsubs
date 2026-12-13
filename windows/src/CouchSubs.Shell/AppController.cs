@@ -1527,15 +1527,18 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
             KeepPendingDialogue = IsPcMode,
             ShowInterfaceFallback = !(IsPcMode && worldReader is not null),
             UseGtaNicknameColors = settings.Dubbing.Cast.UsesGtaCatalog,
-            KnownSpeaker = label => settings.Dubbing.Cast.UsesGtaCatalog &&
-                GtaCharacterCatalog.MatchSpeaker(label) is not null
-        };
-        if (IsPcMode)
-            built.SpeakerObservation = (name, utterance, now) =>
+            KnownSpeaker = label =>
             {
-                if (ReferenceEquals(pipeline, built))
-                    services.SpeakerDetector?.ObserveSubtitle(subtitlesPaused ? null : name, utterance, now);
-            };
+                var cast = settings.Dubbing.Cast;
+                return cast.UsesGtaCatalog ? GtaCharacterCatalog.MatchSpeaker(label) is not null :
+                    cast.Assignments.ContainsKey(cast.SpeakerKey(label));
+            }
+        };
+        built.SpeakerObservation = (name, utterance, now) =>
+        {
+            if (ReferenceEquals(pipeline, built))
+                services.SpeakerDetector?.ObserveSubtitle(subtitlesPaused ? null : name, utterance, now);
+        };
         var ocrFailures = 0;
         built.OcrResult += error =>
         {

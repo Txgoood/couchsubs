@@ -35,3 +35,13 @@ Release derlemesinde 0 uyarı, 0 hata. 250 Shell testi geçti. Sahte PS5 oturumu
 ## 226
 
 260 Shell testi geçti. Aynı gözlemin yeniden okunması, imkânsız güven değerleri ve karışık konuşmacı blokları sınandı. Gerçek üst üste konuşma ayrıştırması yapılmadı.
+
+## GitHub kabul kaydı
+
+Windows ve Android TV için 218, 219, 220, 221, 222, 224, 225 ve 226 başarılı. 223 yalnız ölçüm aracı. [226 Windows ve TV](https://github.com/Txgoood/couchsubs/actions/runs/49037914254) · [226 Android TV](https://github.com/Txgoood/couchsubs/actions/runs/49037914274).
+
+## 227
+
+TV oynatma protokolü ve 194 Mac yerelleştirme anahtarı kontrol edildi. Mac derlemesi çalıştırılmadı. Ses testi için `dotnet run -c Release --project tools/AudioSoak -- 7200` gerçek zamanlı, sentetik, 48 kHz stereo akışı kullanır. Fiziksel aygıt, ağ veya tam oyun oturumu içermez.
+
+Release derlemesi temiz. 988 .NET testi geçti, Windows gerektiren 4 test atlandı.

@@ -6,7 +6,7 @@
 
 CouchSubs, oyundaki İngilizce altyazıyı anlık okur, Türkçeye çevirir ve TV'de oyun görüntüsünün üstünde
 gösterir. Oyunu her zamanki gibi TV'de, kendi kolunuzla oynarsınız. Yazı tanıma ve çeviri bilgisayarınızda
-yapılır; altyazılar internete gönderilmez. Ücretsiz ve açık kaynaklıdır.
+yapılır. Çevrimiçi DeepL çevirisini açarsanız altyazı metni DeepL'e gönderilir. Ücretsiz ve açık kaynaklıdır.
 
 *English below.*
 
@@ -16,20 +16,12 @@ Mafia: The Old Country, PS5'te İngilizce oynanıyor; Türkçe altyazı TV'de oy
 
 https://github.com/user-attachments/assets/bb8569d8-115d-49c7-a772-da2d9e171c17
 
-## İndir
+## Geliştirme paketleri
 
-| Bilgisayarınız | Tek tıkla indirin |
-|---|---|
-| **Mac** (Apple Silicon, macOS 26+) | **[CouchSubs-macos.dmg](https://github.com/yorulmazsinan/couchsubs/releases/latest/download/CouchSubs-macos.dmg)** |
-| **Windows** 10 / 11 (64 bit) | **[CouchSubs-windows-Setup.exe](https://github.com/yorulmazsinan/couchsubs/releases/latest/download/CouchSubs-windows-Setup.exe)** |
-
-TV uygulamasını ayrıca indirmeniz gerekmez: bilgisayar uygulaması TV'nize kendisi kurar. Uygulama yeni sürümleri
-kendisi bulur ve tek tıkla günceller. Kurulum istemeyenler için zip paketleri de duruyor:
-[Mac](https://github.com/yorulmazsinan/couchsubs/releases/latest/download/CouchSubs-macos.zip) ·
-[Windows](https://github.com/yorulmazsinan/couchsubs/releases/latest/download/CouchSubs-windows-x64.zip).
+[GitHub Actions](https://github.com/Txgoood/couchsubs/actions/workflows/windows.yml) sayfasında geliştirme dalının başarılı derlemesini açın. Windows kurulum, taşınabilir uygulama ve TV dosyalarını ilgili çalışmanın paketlerinden indirebilirsiniz. GitHub oturumu gerekebilir. Geliştirme paketleri otomatik güncellenmez. Önceki sürümün veri klasörünü yedekleyin.
 
 > **Beta.** Uygulama deneme aşamasındadır ve denemeniz bize çok yardımcı olur. Sorunları ve önerileri
-> [Issues](https://github.com/yorulmazsinan/couchsubs/issues) sayfasından bildirebilirsiniz.
+> [Issues](https://github.com/Txgoood/couchsubs/issues) sayfasından bildirebilirsiniz.
 
 ## Hangi TV'lerde çalışır
 
@@ -153,7 +145,7 @@ CouchSubs, Sony Interactive Entertainment ile bağlantılı değildir ve onun ta
 
 CouchSubs reads the English subtitles of PS5 games in real time, translates them and shows the translation
 on your TV on top of the game picture. You keep playing on the TV with your own controller; text recognition
-and translation run on your computer, and subtitles are never sent to the internet.
+and translation run locally by default. Optional online translation sends subtitle text to DeepL.
 
 **You need:** a PS5 and a supported TV on the same network as your computer, a free second
 PlayStation Network account, and either a Mac with Apple Silicon on macOS 26+ or a 64-bit Windows 10 (2004)
@@ -162,7 +154,7 @@ or 11 PC.
 **TVs:** LG, Samsung (2019 and later) and Android TV / Google TV such as Vestel, Arçelik, Beko, Grundig and Philips,
 all tested on real TVs. CouchSubs installs the TV app on all of them. Mac and Windows are tested on real hardware.
 
-**Download:** [Mac (DMG)](https://github.com/yorulmazsinan/couchsubs/releases/latest/download/CouchSubs-macos.dmg) · [Windows (installer)](https://github.com/yorulmazsinan/couchsubs/releases/latest/download/CouchSubs-windows-Setup.exe). The app finds new versions and updates itself.
+[Development builds](https://github.com/Txgoood/couchsubs/actions/workflows/windows.yml) require manual updates.
 
 **Setup:** open the app and follow the setup assistant. On the TV step it shows how to turn on developer mode for your
 TV brand and then installs the TV app by itself (LG: type the on-screen passphrase once; Samsung: sign in with a

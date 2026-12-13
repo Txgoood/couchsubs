@@ -11,9 +11,9 @@ internal sealed class SpeakerCueContinuity
     private bool confirmed;
     private string? candidate;
 
-    public (string? Name, int Id) Observe(string text, long now)
+    public (string? Name, int Id) Observe(string text, long now, Func<string, bool>? known = null)
     {
-        var speaker = SubtitleDialogue.SingleCatalogSpeaker(text);
+        var speaker = SubtitleDialogue.SingleCatalogSpeaker(text, known);
         if (speaker is null)
         {
             if (confirmed && now - confirmedAt <= CueGraceMs &&

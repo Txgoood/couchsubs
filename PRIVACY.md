@@ -32,7 +32,7 @@ kodu içermez.
 
 TV uygulaması altyazıları yalnız ev ağındaki CouchSubs bilgisayarından alır ve internete bağlanmaz.
 
-Sorularınız için: https://github.com/yorulmazsinan/couchsubs/issues
+Sorularınız için: https://github.com/Txgoood/couchsubs/issues
 
 ## English
 
@@ -58,4 +58,4 @@ sent to DeepL unless you turn this on. PS5 and TV discovery and pairing use your
 The TV app receives subtitles only from the CouchSubs computer on your home network and does not connect
 to the internet.
 
-Contact: https://github.com/yorulmazsinan/couchsubs/issues
+Contact: https://github.com/Txgoood/couchsubs/issues

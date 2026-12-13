@@ -630,7 +630,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
         OriginalEmotionResult? original = null;
         if (preview is null && Engine != DubbingEngine.Fast && EmotionMode is DubbingEmotionMode.Acoustic or DubbingEmotionMode.Neural &&
             line.OriginalTurn is int turn && line.Speaker is { } named &&
-            GtaCharacterCatalog.MatchSpeaker(named) is { } canonical)
+            OriginalEmotionPolicy.CueKey(named) is { } canonical)
             original = OriginalEmotionFor?.Invoke(canonical, turn, Environment.TickCount64);
         var delivery = OriginalEmotionDelivery.Resolve(line, original, Environment.TickCount64);
         if (delivery is { } selected)

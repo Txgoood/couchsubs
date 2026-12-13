@@ -41,7 +41,7 @@ internal static class IsolatedSpeakerWorker
                 Reply(new { protocol = 1, ready = false, modelLoaded = false });
                 return 3;
             }
-            using var emotion = external ? LocalEmotionWorker.TryOpen(extractor.DirectMlRuntimeReady, extractor.DirectMlDeviceIndex ?? 0) : null;
+            using var emotion = LocalEmotionWorker.TryOpen(extractor.DirectMlRuntimeReady, extractor.DirectMlDeviceIndex ?? 0);
             var registry = new HybridSpeakerRegistry();
             var memory = new GameSpeakerMemory(AppPaths.SpeakerMemory);
             List<string> profileIssues = [];
@@ -223,7 +223,7 @@ internal static class IsolatedSpeakerWorker
                     enrollmentStatus = "discarded";
                     learnedCharacter = droppedLabel;
                 }
-                var labelChanged = external && count > 0 && (!string.Equals(packet.Label, windowLabel, StringComparison.Ordinal) || packet.Utterance != windowUtterance);
+                var labelChanged = count > 0 && (!string.Equals(packet.Label, windowLabel, StringComparison.Ordinal) || packet.Utterance != windowUtterance);
                 if (external && count > 0 && windowLabel is not null && !packet.Speech && !labelChanged)
                     quietSamples += frames / stride;
                 var bridge = external && count > 0 && !packet.Speech && !labelChanged && windowLabel is not null && quietSamples <= 4000;
@@ -271,10 +271,9 @@ internal static class IsolatedSpeakerWorker
                     emotionSamples = Math.Max(emotionSamples, count);
                     // Affect classification is not identity enrollment. A confirmed, single
                     // named OCR cue with contiguous voiced PCM suffices; never persist identity here.
-                    if (OriginalEmotionPolicy.ShouldOffer(count) && external &&
-                        GtaReferenceSpeakerBank.AppliesTo(activeGame) && windowLabel is { } cue &&
+                    if (OriginalEmotionPolicy.ShouldOffer(count) && packet.Utterance > 0 && windowLabel is { } cue &&
                         cue == packet.Label && windowUtterance == packet.Utterance &&
-                        GtaCharacterCatalog.MatchSpeaker(cue) == cue)
+                        OriginalEmotionPolicy.CueKey(cue) == cue)
                         emotionOffer = emotion?.Offer(samples.AsSpan(0, count), cue, windowUtterance, packet.Scope) ?? "model_unavailable";
                     if (count < samples.Length) continue;
                     Evaluate(complete: true, "window_full");
@@ -283,8 +282,8 @@ internal static class IsolatedSpeakerWorker
                 }
                 if (emotionResult is null && emotion?.CompletedThisPacket != true)
                     emotionResult = emotion?.Take(packet.Scope, packet.Label, packet.Utterance);
-                var emotionAdmission = OriginalEmotionPolicy.Admission(external, emotion is not null,
-                    GtaReferenceSpeakerBank.AppliesTo(activeGame), packet.Label, packet.Utterance, packet.Speech, emotionSamples);
+                var emotionAdmission = OriginalEmotionPolicy.Admission(true, emotion is not null,
+                    !string.IsNullOrWhiteSpace(activeGame), packet.Label, packet.Utterance, packet.Speech, emotionSamples);
                 Reply(new { protocol = 1, ready = true, modelLoaded = true, emotionAdmission, emotionSamples,
                     emotionResult, emotionOffer, emotionOutcome = emotion?.LastOutcome, emotionBackend = emotion?.Backend,
                     emotionCpuMs = emotion?.CompletedThisPacket == true ? emotion.CpuMs : null, emotionGpuMs = emotion?.CompletedThisPacket == true ? emotion.GpuMs : null,

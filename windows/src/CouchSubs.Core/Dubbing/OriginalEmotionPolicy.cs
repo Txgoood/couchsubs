@@ -5,6 +5,16 @@ public sealed record OriginalEmotionResult(string Character, int Utterance, long
 
 public static class OriginalEmotionPolicy
 {
+    // The label identifies one OCR turn only. It never enrolls a voice.
+    public static string? CueKey(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 64 || VoiceCast.IsAnonymousSpeaker(name)) return null;
+        if (GtaCharacterCatalog.MatchSpeaker(name) is { } catalog) return catalog;
+        var trimmed = name.Trim();
+        return trimmed.Any(char.IsLetter) && trimmed.All(c => char.IsLetterOrDigit(c) || " ._’-'".Contains(c))
+            ? trimmed.ToUpperInvariant() : null;
+    }
+
     public const int MinimumSamples = 16000;
     public static string Admission(bool external, bool modelReady, bool gameSupported, string? label,
         int utterance, bool voiced, int samples)
@@ -12,7 +22,7 @@ public static class OriginalEmotionPolicy
         if (!external) return "external_disabled";
         if (!modelReady) return "model_unavailable";
         if (!gameSupported) return "unsupported_game";
-        if (label is null || utterance <= 0 || GtaCharacterCatalog.MatchSpeaker(label) != label)
+        if (label is null || utterance <= 0 || CueKey(label) != label)
             return "no_confirmed_cue";
         if (!voiced) return "waiting_voice";
         return samples < MinimumSamples ? "collecting_pcm" : "eligible";
@@ -36,7 +46,7 @@ public static class OriginalEmotionPolicy
     public static OriginalEmotionResult? Select(string character, int utterance, long scope,
         IReadOnlyList<string> labels, float[] logits, long now)
     {
-        if (GtaCharacterCatalog.MatchSpeaker(character) != character || logits.Length != labels.Count ||
+        if (string.IsNullOrEmpty(character) || CueKey(character) != character || logits.Length != labels.Count ||
             logits.Length < 5 || logits.Length > 32 || logits.Any(v => !float.IsFinite(v))) return null;
         var peak = logits.Max();
         var total = logits.Sum(v => Math.Exp(v - peak));

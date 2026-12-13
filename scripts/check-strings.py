@@ -24,7 +24,7 @@ def keys():
             for match in re.findall(pattern, source):
                 for key in (match if isinstance(match, tuple) else (match,)):
                     # SF Symbol adları (ör. "play.fill") ekran metni değildir.
-                    if key and not re.fullmatch(r"[a-z0-9.]+", key) and "\\(" not in key:
+                    if key and not re.fullmatch(r"https://[^\s]+", key) and not re.fullmatch(r"[a-z0-9.]+", key) and "\\(" not in key:
                         found.add(key.replace('\\"', '"'))
     return found
 

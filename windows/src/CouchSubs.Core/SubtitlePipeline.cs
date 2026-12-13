@@ -178,7 +178,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
             (string? Name, int Id) cue = default;
             if (SpeakerObservation is { } observe)
             {
-                cue = speakerCue.Observe(dialogue.Text, capturedAt);
+                cue = speakerCue.Observe(dialogue.Text, capturedAt, KnownSpeaker);
                 observe(cue.Name, cue.Id, capturedAt);
             }
             var alreadyDispatched = speechEligible && recentSpeech &&
@@ -209,6 +209,9 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
                     latestTranslation = tokenSource;
                     var number = ++lastRequested;
                     var requestSpeech = speechEligible && !alreadyDispatched;
+                    int? originalTurn = requestSpeech && cue.Name is not null && cue.Id > 0 &&
+                        SubtitleDialogue.SingleCatalogSpeaker(action.Text!, KnownSpeaker) == cue.Name &&
+                        DialogueOcr.IsSameTurn(action.Text!, dialogue.Text) ? cue.Id : null;
                     if (requestSpeech)
                     {
                         lastSpeechRequested = number;
@@ -223,8 +226,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
                                 LiveDiagnostics.Record("dubbing.translation_dropped", line: LiveDiagnostics.LineKey(dropped.Source));
                             }
                             pendingDialogue.Add(new(number, action.Text!, now + DialogueBudgetMilliseconds, capturedAt, tokenSource,
-                                cue.Name is not null && cue.Id > 0 && SubtitleDialogue.SingleCatalogSpeaker(action.Text!) == cue.Name &&
-                                DialogueOcr.IsSameTurn(action.Text!, dialogue.Text) ? cue.Id : null));
+                                originalTurn));
                             tokenSource.CancelAfter(DialogueBudgetMilliseconds);
                         }
                     }
@@ -236,7 +238,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
                     var box = reading.Box?.PlacedIn(area).CenteredOnScreen();
                     var source = action.Text!;
                     var input = UseEnglishDialogueContext && requestSpeech ? dialogueContext.Observe(source, now) : source;
-                    var task = TranslateAndForget(source, input, box, number, current, requestSpeech, tokenSource, capturedAt);
+                    var task = TranslateAndForget(source, input, box, number, current, requestSpeech, tokenSource, capturedAt, originalTurn);
                     if (!task.IsCompleted) translations[number] = task;
                     break;
             }
@@ -265,10 +267,10 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
     };
 
     private async Task TranslateAndForget(string source, string input, TextBox? box, int number, int current, bool speechEligible,
-        CancellationTokenSource tokenSource, long capturedAt)
+        CancellationTokenSource tokenSource, long capturedAt, int? originalTurn)
     {
         string? translated = null;
-        try { translated = await Translate(source, input, box, number, current, speechEligible, tokenSource.Token, capturedAt); }
+        try { translated = await Translate(source, input, box, number, current, speechEligible, tokenSource.Token, capturedAt, originalTurn); }
         finally
         {
             lock (gate)
@@ -310,7 +312,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
     }
 
     private async Task<string?> Translate(string source, string input, TextBox? box, int number, int current, bool speechEligible,
-        CancellationToken token, long capturedAt)
+        CancellationToken token, long capturedAt, int? originalTurn)
     {
         string translated;
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -381,7 +383,7 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
         PairShown?.Invoke(source, translated);
         PairShownWithContext?.Invoke(source, translated, input != source);
         if (speech is not null)
-            DispatchSpeech(speech, source, translated, () => CanStartSpeech(current, number), observedMs: capturedAt);
+            DispatchSpeech(speech, source, translated, () => CanStartSpeech(current, number), observedMs: capturedAt, originalTurn: originalTurn);
         return translated;
     }
 

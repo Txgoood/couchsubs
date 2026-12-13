@@ -71,12 +71,16 @@ public static partial class SubtitleDialogue
         return output.Where(x => x.Turkish.Length != 0).ToArray();
     }
 
-    public static string? SingleCatalogSpeaker(string text)
+    public static string? SingleCatalogSpeaker(string text, Func<string, bool>? known = null)
     {
         var lines = Lines(text);
         if (lines.Length == 0 || lines.Skip(1).Any(IsTurn)) return null;
         var match = NamePrefix().Match(lines[0]);
-        return match.Success ? GtaCharacterCatalog.MatchSpeaker(match.Groups["name"].Value) : null;
+        if (!match.Success) return null;
+        var label = match.Groups["name"].Value.Trim();
+        if (IsLanguageLabel(label)) return null;
+        if (known is null) return GtaCharacterCatalog.MatchSpeaker(label);
+        return known(label) ? OriginalEmotionPolicy.CueKey(label) : null;
     }
 
     private static bool IsLanguageLabel(string label)

@@ -182,6 +182,8 @@ jobs:
         run: |
           node --check tv-webos/app.js
           node --check tv-webos/platform.js
+          node tools/tv/speech.test.mjs
+          python -X utf8 scripts/check-strings.py
         continue-on-error: false
 
       - name: TV paketleri
@@ -331,14 +333,14 @@ jobs:
           Copy-Item LICENSE, THIRD-PARTY-NOTICES.md pack/
           dotnet tool install -g vpk --version 1.2.161
           if ($env:GITHUB_REF_TYPE -eq "tag") {
-            vpk download github --repoUrl https://github.com/yorulmazsinan/couchsubs -o Releases
+            vpk download github --repoUrl https://github.com/Txgoood/couchsubs -o Releases
             if ($LASTEXITCODE -ne 0) { Write-Host "Önceki Velopack sürümü yok; yalnız tam paket üretilecek." }
           }
-          vpk pack --packId CouchSubsApp --packVersion $version --packDir pack --mainExe CouchSubs.exe `
+          vpk pack --packId CouchSubsTxgoood --packVersion $version --packDir pack --mainExe CouchSubs.exe `
             --packTitle CouchSubs --packAuthors Enmera --icon windows/src/CouchSubs.App/Assets/CouchSubs.ico --outputDir Releases
           if ($LASTEXITCODE -ne 0) { throw "vpk pack başarısız" }
           New-Item -ItemType Directory installer | Out-Null
-          Move-Item Releases/CouchSubsApp-win-Setup.exe installer/CouchSubs-windows-Setup.exe
+          Move-Item Releases/CouchSubsTxgoood-win-Setup.exe installer/CouchSubs-windows-Setup.exe
           # Bu sürümün güncelleme dosyaları; önceki sürümden indirilen paketler sürüme yeniden eklenmez.
           Get-ChildItem Releases -File |
             Where-Object { ($_.Name -like "*$version*" -or $_.Name -like "releases.*.json" -or $_.Name -like "assets.*.json" -or $_.Name -eq "RELEASES") -and $_.Name -notlike "*Portable*" } |

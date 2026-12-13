@@ -59,7 +59,7 @@ internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
     public OriginalEmotionResult? OriginalEmotionFor(string character, int turn, long now)
     {
         lock (gate)
-            return external && subtitle.Name == character && subtitle.Utterance == turn &&
+            return subtitle.Name == character && subtitle.Utterance == turn &&
                 originalEmotion is { } value && OriginalEmotionPolicy.Current(value, scope, character, turn, now) ? value : null;
     }
     private string game = "Genel";
@@ -88,7 +88,6 @@ internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
     {
         lock (gate)
         {
-            if (!external) return;
             if (speaker is not null && speaker != subtitle.Name) latestAt = 0;
             if (subtitle.Name != speaker || subtitle.Utterance != utterance) originalEmotion = null;
             subtitle = (speaker, utterance, now);
@@ -183,7 +182,7 @@ internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
         {
             var capturedScope = scope;
             var capturedSequence = ++sequence;
-            var cue = capturedAt - subtitle.At <= 650 ? subtitle : default;
+            var cue = capturedAt >= subtitle.At && capturedAt - subtitle.At <= 650 ? subtitle : default;
             return observation => Enqueue(pcm, channels, rate, observation, capturedAt, capturedScope,
                 capturedSequence, cue.Name, cue.Utterance);
         }
@@ -203,6 +202,8 @@ internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
         lock (gate)
         {
             if (expectedScope.HasValue && expectedScope.Value != scope || queue is null) return;
+            if (!external && capturedAt >= subtitle.At && capturedAt - subtitle.At <= 650)
+                (label, utterance) = (subtitle.Name, subtitle.Utterance);
             var speechConfirmed = observation.Voiced;
             if (external)
             {
@@ -399,7 +400,7 @@ internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
                         emotion.TryGetProperty("Utterance", out var eu) && eu.TryGetInt32(out var emotionTurn))
                     {
                         lock (gate)
-                            if (frame.Scope == scope && external && !token.IsCancellationRequested &&
+                            if (frame.Scope == scope && !token.IsCancellationRequested &&
                                 subtitle.Name == ec.GetString() && subtitle.Utterance == emotionTurn)
                             {
                                 if (emotion.TryGetProperty("At", out var at) && at.TryGetInt64(out var capturedAt) &&

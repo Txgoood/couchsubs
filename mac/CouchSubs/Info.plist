@@ -27,9 +27,9 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>CouchSubs finds your PS5 and TV on the local network to send translated subtitles.</string>
 	<key>SUEnableAutomaticChecks</key>
-	<true/>
+	<false/>
 	<key>SUFeedURL</key>
-	<string>https://github.com/yorulmazsinan/couchsubs/releases/latest/download/appcast.xml</string>
+	<string>https://github.com/Txgoood/couchsubs/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>
 	<string>GRsdOlnDQSm2yPnUTF/VoD/0202u2J0GPmJ8CCzVdfc=</string>
 </dict>

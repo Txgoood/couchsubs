@@ -129,7 +129,7 @@ if [[ -n "$DEVELOPER_ID" && -n "$NOTARY_PROFILE" ]]; then
     SIGNATURE=$("$OPENSSL" pkeyutl -sign -inkey "$SPARKLE_KEY" -rawin -in "$ZIP" | base64)
     LENGTH=$(stat -f %z "$ZIP")
     PUBDATE=$(LC_ALL=C date -u "+%a, %d %b %Y %H:%M:%S +0000")
-    PAGE="https://github.com/yorulmazsinan/couchsubs/releases/tag/v$APP_VERSION"
+    PAGE="https://github.com/Txgoood/couchsubs/releases/tag/v$APP_VERSION"
     {
       echo '<?xml version="1.0" encoding="utf-8"?>'
       echo '<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">'
@@ -143,7 +143,7 @@ if [[ -n "$DEVELOPER_ID" && -n "$NOTARY_PROFILE" ]]; then
       echo '      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>'
       echo "      <link>$PAGE</link>"
       echo "      <sparkle:fullReleaseNotesLink>$PAGE</sparkle:fullReleaseNotesLink>"
-      echo "      <enclosure url=\"https://github.com/yorulmazsinan/couchsubs/releases/download/v$APP_VERSION/CouchSubs-macos.zip\""
+      echo "      <enclosure url=\"https://github.com/Txgoood/couchsubs/releases/download/v$APP_VERSION/CouchSubs-macos.zip\""
       echo "                 length=\"$LENGTH\" type=\"application/octet-stream\" sparkle:edSignature=\"$SIGNATURE\" />"
       echo '    </item>'
       echo '  </channel>'
