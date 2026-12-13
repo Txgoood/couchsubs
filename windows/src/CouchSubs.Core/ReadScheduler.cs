@@ -21,6 +21,20 @@ public sealed class ReadScheduler(int changeThreshold = 16, int maxReuse = 20, i
     private string lastText = "";
     private int reused;
     private int emptyReads;
+    private int slowReads;
+    private int fastReads;
+    private bool deferNext;
+    public bool ReducedLoad { get; private set; }
+
+    // Only skip alternate *extra* passes. Always perform the base read on changes.
+    private void ObserveDuration(double ms)
+    {
+        if (deepEvery <= 1 || !double.IsFinite(ms) || ms < 0) return;
+        slowReads = ms >= 120 ? Math.Min(3, slowReads + 1) : 0;
+        fastReads = ms <= 65 ? Math.Min(5, fastReads + 1) : 0;
+        if (!ReducedLoad && slowReads == 3) ReducedLoad = deferNext = true;
+        else if (ReducedLoad && fastReads == 5) ReducedLoad = deferNext = false;
+    }
 
     /// <summary>Her kare okunur ve boş kareler hep derin okunur.</summary>
     public static ReadScheduler Always() => new(changeThreshold: -1, maxReuse: 0, deepEvery: 1);
@@ -36,11 +50,18 @@ public sealed class ReadScheduler(int changeThreshold = 16, int maxReuse = 20, i
         // Compare against the last actual OCR frame, not each tiny incremental change.
         previous = signature;
         reused = 0;
-        return ReadPlan.Read(emptyReads % deepEvery == 0);
+        var deep = emptyReads % Math.Max(1, deepEvery) == 0;
+        if (deep && ReducedLoad)
+        {
+            deep = !deferNext;
+            deferNext = !deferNext;
+        }
+        return ReadPlan.Read(deep);
     }
 
-    public void Record(string text)
+    public void Record(string text, double milliseconds = double.NaN)
     {
+        ObserveDuration(milliseconds);
         lastText = text;
         // Yazı yeni kalktıysa derin okuma sırası hemen gelmez.
         emptyReads = text.Length == 0 ? emptyReads + 1 : 1;
@@ -51,7 +72,8 @@ public sealed class ReadScheduler(int changeThreshold = 16, int maxReuse = 20, i
         previous = null;
         lastText = "";
         reused = 0;
-        emptyReads = 0;
+        emptyReads = slowReads = fastReads = 0;
+        ReducedLoad = deferNext = false;
     }
 
     private bool Changed(byte[] a, byte[] b)

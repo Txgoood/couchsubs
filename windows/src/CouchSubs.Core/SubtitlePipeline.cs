@@ -111,20 +111,25 @@ public sealed class SubtitlePipeline(ITextReader reader, ITextTranslator transla
             try
             {
                 var area = cropped ? frame : RegionCropper.Crop(frame, region);
+                var signature = RegionCropper.Signature(area);
                 ReadPlan plan;
                 lock (gate)
                 {
                     if (readSession != session) return Reading.Empty;
-                    plan = schedule.Plan(RegionCropper.Signature(area));
+                    plan = schedule.Plan(signature);
                     if (plan.Reuse) return lastReading;
                 }
                 var started = System.Diagnostics.Stopwatch.GetTimestamp();
                 var read = reader.ReadLines(area, plan.Deep);
-                LiveDiagnostics.Record("subtitle.ocr", System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                LiveDiagnostics.Record("subtitle.ocr", elapsed, plan.Deep ? "deep" : "base");
                 lock (gate)
                 {
                     if (readSession != session) return Reading.Empty;
-                    schedule.Record(read.Text);
+                    var reduced = schedule.ReducedLoad;
+                    schedule.Record(read.Text, elapsed);
+                    if (reduced != schedule.ReducedLoad)
+                        LiveDiagnostics.Record("subtitle.ocr_load", elapsed, schedule.ReducedLoad ? "reduced" : "normal");
                     lastReading = read;
                 }
                 OcrResult?.Invoke(null);

@@ -61,3 +61,7 @@ Release derlemesi temiz. 988 .NET testi geçti, Windows gerektiren 4 test atland
 ## 231
 
 565 çekirdek testi geçti. CPU geri dönüşü sentetik zamanlama ve karşılaştırma verileriyle doğrulandı. Bu ortam fiziksel DirectML veya CUDA aygıtı sağlamıyor.
+
+## 232
+
+567 çekirdek testi geçti. Gecikme simülasyonunda ek tarama atlama, toparlanma, oturum sıfırlama ve zorunlu tarama sınandı.

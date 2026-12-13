@@ -113,4 +113,33 @@ public class ReadSchedulerTests
         Assert.Equal(RegionCropper.Signature(Filled(50)), RegionCropper.Signature(Filled(50)));
         Assert.NotEqual(RegionCropper.Signature(Filled(50)), RegionCropper.Signature(Filled(200)));
     }
+
+    [Fact]
+    public void SlowReadsKeepBaseAndPeriodicDeepPassesThenRecover()
+    {
+        var scheduler = new ReadScheduler(maxReuse: 0, deepEvery: 2);
+        for (int i = 0; i < 4; i++) scheduler.Record("", 170);
+        Assert.True(scheduler.ReducedLoad);
+        Assert.Equal(ReadPlan.Read(false), scheduler.Plan(Still()));
+        scheduler.Record("", 40);
+        scheduler.Record("", 40);
+        Assert.Equal(ReadPlan.Read(true), scheduler.Plan(Still()));
+        for (int i = 0; i < 3; i++) scheduler.Record("", 40);
+        Assert.False(scheduler.ReducedLoad);
+        for (int i = 0; i < 3; i++) scheduler.Record("", 130);
+        scheduler.Reset();
+        Assert.False(scheduler.ReducedLoad);
+        Assert.Equal(ReadPlan.Read(true), scheduler.Plan(Still()));
+    }
+
+    [Fact]
+    public void ForcedDeepReadsIgnorePressure()
+    {
+        var scheduler = ReadScheduler.Always();
+        for (int i = 0; i < 100; i++)
+        {
+            scheduler.Record("", 900);
+            Assert.True(scheduler.Plan(Still()).Deep);
+        }
+    }
 }

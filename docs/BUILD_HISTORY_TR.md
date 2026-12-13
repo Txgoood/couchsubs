@@ -208,3 +208,7 @@ Hazır kütüphaneler oyun ve dil çifti başına ayrı saklanır. Eski tek dosy
 ## Build 231 — Windows 0.3.81 ve webOS 0.9.109
 
 CPU ve DirectML ısınma süresi, işçi bellek kaydı, geçersiz ölçüm ve aşırı gecikmede CPU geri dönüşü.
+
+## Build 232 — Windows 0.3.82 ve webOS 0.9.110
+
+Görüntü imzası kilit dışında hesaplanır. Art arda üç yavaş OCR okumasında ek büyütülmüş okuma sıklığı yarıya iner. Beş hızlı okumadan sonra normal sıklık geri gelir. Temel tarama değişmez.
