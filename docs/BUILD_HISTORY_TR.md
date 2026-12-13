@@ -192,3 +192,7 @@ Elle geri eklenen karakterin silinmiş kaydı temizlenir. Bozuk akustik eşleşm
 Etkin yalıtılmış ses işçisi, uygun PS5 ve harici kaynak akışlarında doğrulanmış isimli tek konuşma sırasını duygu modeline iletebilir. GTA dışındaki oyunlarda kayıtlı isim gerekir. Kısa, belirsiz veya geç sonuçlarda sesin mevcut metin ve akustik ayarları korunur. Ses işçisinin güvenlik koşulları değiştirilmedi.
 
 235 kapsamındaki kanal ayrımı öne alındı. Geliştirme sürümünde otomatik güncelleme kapalı. Windows paket kimliği CouchSubsTxgoood oldu. Önceki uygulamanın kurulumunun üzerine yazılmaz. Veri dizini aynı kaldığından iki sürümü aynı anda çalıştırmayın. Önce verilerinizi yedekleyin. İmzalı yeni dağıtım henüz yok.
+
+## Build 228 — Windows 0.3.78 ve webOS 0.9.106
+
+Türkçe seslendirme negatif sayıları, yüzdeleri ve yaygın ölçü birimlerini okur. En küçük 64 bit tamsayıda sınırsız özyineleme ve uzun kesirlerde taşma düzeltildi. Yazılı altyazı korunur.

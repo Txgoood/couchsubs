@@ -45,3 +45,7 @@ Windows ve Android TV için 218, 219, 220, 221, 222, 224, 225 ve 226 başarılı
 TV oynatma protokolü ve 194 Mac yerelleştirme anahtarı kontrol edildi. Mac derlemesi çalıştırılmadı. Ses testi için `dotnet run -c Release --project tools/AudioSoak -- 7200` gerçek zamanlı, sentetik, 48 kHz stereo akışı kullanır. Fiziksel aygıt, ağ veya tam oyun oturumu içermez.
 
 Release derlemesi temiz. 988 .NET testi geçti, Windows gerektiren 4 test atlandı.
+
+## 228
+
+563 çekirdek testi geçti. Sekiz yeni örnek sayı, saat ve ölçü birimlerini kapsıyor. Sentez motorunun ses kalitesi için dinleme ölçümü yapılmadı.

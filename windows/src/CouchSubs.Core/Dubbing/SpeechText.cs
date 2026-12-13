@@ -147,11 +147,21 @@ public static class SpeechEmotions
 /// <summary>Türkçe cümleyi Pocket TTS Turkish'e hazırlar: sayılar yazıyla, her cümle küçük harfle, duygu etiketi başta.</summary>
 public static partial class SpeechText
 {
+    [GeneratedRegex(@"(?<=[0-9] )(?i:km/sa|km/h|km|kg|cm|mm|ms|m)\b", RegexOptions.CultureInvariant)]
+    private static partial Regex Measurement();
+
     private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
 
     public static string Prepare(string turkish, SpeechEmotion? emotion = null)
     {
         var text = turkish.Replace("…", "...").Replace('“', '"').Replace('”', '"').Replace('’', '\'');
+        text = Measurement().Replace(text, match => match.Value.ToLowerInvariant() switch
+        {
+            "km/h" or "km/sa" => "kilometre bölü saat",
+            "km" => "kilometre", "kg" => "kilogram", "cm" => "santimetre",
+            "mm" => "milimetre", "ms" => "milisaniye", "m" => "metre",
+            _ => match.Value
+        });
         text = TurkishNumbers.SpellOut(text);
         text = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         // "?!" ve "!!!" gibi yığılmış işaretler modeli erken susturabiliyor; tek işarete iner.
@@ -194,16 +204,18 @@ public static partial class TurkishNumbers
 {
     private static readonly string[] Ones = ["", "bir", "iki", "üç", "dört", "beş", "altı", "yedi", "sekiz", "dokuz"];
     private static readonly string[] Tens = ["", "on", "yirmi", "otuz", "kırk", "elli", "altmış", "yetmiş", "seksen", "doksan"];
-    private static readonly string[] Scales = ["", "bin", "milyon", "milyar", "trilyon"];
+    private static readonly string[] Scales = ["", "bin", "milyon", "milyar", "trilyon", "katrilyon", "kentilyon"];
 
     public static string Words(long number)
     {
         if (number == 0) return "sıfır";
-        if (number < 0) return "eksi " + Words(-number);
+        // Negating long.MinValue in a signed integer wraps back to itself.
+        var magnitude = number < 0 ? (ulong)(-(number + 1)) + 1UL : (ulong)number;
         var groups = new List<int>();
-        for (var rest = number; rest > 0; rest /= 1000) groups.Add((int)(rest % 1000));
+        for (var rest = magnitude; rest > 0; rest /= 1000) groups.Add((int)(rest % 1000));
         if (groups.Count > Scales.Length) return number.ToString(CultureInfo.InvariantCulture);
         var parts = new List<string>();
+        if (number < 0) parts.Add("eksi");
         for (var scale = groups.Count - 1; scale >= 0; scale--)
         {
             var group = groups[scale];
@@ -234,7 +246,8 @@ public static partial class TurkishNumbers
         if (match.Groups[4].Success)
         {
             var fraction = match.Groups[4].Value;
-            var rest = long.Parse(fraction, CultureInfo.InvariantCulture);
+            if (fraction.Length > 18 || !long.TryParse(fraction, NumberStyles.None, CultureInfo.InvariantCulture, out var rest))
+                return match.Value;
             if (match.Groups[3].Value == ":")
             {
                 // Saat: "14:30" → "on dört otuz", "09:05" → "dokuz sıfır beş".
@@ -249,9 +262,9 @@ public static partial class TurkishNumbers
             }
         }
         if (match.Groups[1].Success || match.Groups[5].Success) spoken = "yüzde " + spoken;
-        return spoken;
+        return match.Groups["minus"].Success ? "eksi " + spoken : spoken;
     });
 
-    [GeneratedRegex(@"(%)?(\d{1,3}(?:\.\d{3})+|\d+)(?:([,:])(\d+))?(%)?")]
+    [GeneratedRegex(@"(?<minus>(?<![\w-])[-−])?(%)?([0-9]{1,3}(?:\.[0-9]{3})+|[0-9]+)(?:([,:])([0-9]+))?(%)?")]
     private static partial Regex NumberPattern();
 }
