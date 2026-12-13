@@ -17,3 +17,9 @@ python tools/priority1/stem_quality.py clean.wav stereo.wav --rnnoise
 python tools/priority1/stem_quality.py clean.wav stereo.wav --inworld cpu
 python tools/priority1/stem_quality.py clean.wav stereo.wav --stem isolated.wav
 ```
+
+## 231 · Donanım ve gecikme
+
+Önceki [RTX 5080 Laptop ölçümünde](PRIORITY1_MSI_BENCHMARK_20261122.md) Inworld için 20 ms karelerde CPU p95 77,13 ms, CUDA p95 44,50 ms, ilk CUDA çağrısı 8.463,74 ms. Modelin 63 ms gecikmesiyle CUDA için yaklaşık toplam 107,50 ms. Bu değer 90 ms hedefine uymuyor. Bu ölçüm başka bir sürüme ait. Yeni fiziksel GPU ölçümü yok.
+
+Duygu çıkarımı farklı bir görevdir. ONNX işçisi CPU ve varsa DirectML ısınmasını ayrı kaydeder. İşçi başlangıcındaki bellek ölçümü tüm sürecin yerleşik belleğidir. GPU belleği olarak yorumlanmamalı. İlk karşılaştırma sonrası 450 ms üstünü veya CPU'ya göre %10 kazanç sağlamayan GPU'yu reddeder. Sonraki iki ardışık yavaş çıkarımda CPU'ya döner. CUDA hızlarını DirectML duygu modeline genellemeyin.

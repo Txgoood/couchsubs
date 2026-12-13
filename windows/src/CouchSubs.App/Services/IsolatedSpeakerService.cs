@@ -305,6 +305,13 @@ internal sealed class IsolatedSpeakerService : IAutomaticSpeakerDetector
                     !health.Ready) { breaker.ReportFailure(); return; }
                 ReportProfileIssue(health.ProfileIssue);
                 using var details = JsonDocument.Parse(hello);
+                foreach (var (field, provider) in new[] { ("cpuWarmupMs", "CPU"), ("gpuWarmupMs", "DirectML") })
+                    if (details.RootElement.TryGetProperty(field, out var warm) && warm.ValueKind == JsonValueKind.Number &&
+                        warm.TryGetDouble(out var ms) && double.IsFinite(ms) && ms >= 0)
+                        CouchSubs.Core.LiveDiagnostics.Record("emotion.warmup", ms, provider);
+                if (details.RootElement.TryGetProperty("workerRssBytes", out var rss) && rss.ValueKind == JsonValueKind.Number &&
+                    rss.TryGetInt64(out var bytes) && bytes > 0)
+                    CouchSubs.Core.LiveDiagnostics.Record("speaker.worker_rss_bytes", samples: bytes);
                 if (details.RootElement.TryGetProperty("directMlDeviceIndex", out var gpuIndex) &&
                     gpuIndex.ValueKind == JsonValueKind.Number && gpuIndex.TryGetInt32(out var index))
                 {

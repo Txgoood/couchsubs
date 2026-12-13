@@ -35,4 +35,26 @@ public sealed class EmotionGpuPolicyTests
         Assert.False(p.Compare(Cpu,Gpu,null,null,370,100));
         Assert.True(p.Failed);
     }
+
+    [Fact]
+    public void RelativeSpeedAloneCannotApproveAnUnusableProvider()
+    {
+        var policy = new EmotionGpuPolicy();
+        Assert.True(policy.Compare(Cpu, Gpu, null, null, 1200, 1500));
+        Assert.False(policy.Compare(Cpu, Gpu, null, null, 1200, 600));
+        Assert.False(new EmotionGpuPolicy().Compare(Cpu, Gpu, null, null, 300, 0));
+    }
+
+    [Fact]
+    public void SustainedLatencyFallsBackUntilRestart()
+    {
+        var policy = new EmotionGpuPolicy();
+        for (int i = 0; i < 3; i++) Assert.True(policy.Compare(Cpu, Gpu, null, null, 300, 100));
+        Assert.True(policy.ObserveGpu(500));
+        Assert.True(policy.ObserveGpu(120));
+        Assert.True(policy.ObserveGpu(480));
+        Assert.False(policy.ObserveGpu(470));
+        Assert.False(policy.Approved);
+        Assert.False(policy.Compare(Cpu, Gpu, null, null, 300, 50));
+    }
 }

@@ -18,6 +18,8 @@ internal sealed class LocalEmotionWorker : IDisposable
     private InferenceSession? gpu;
     private readonly EmotionGpuPolicy policy = new();
     public string Backend { get; private set; } = "CPU";
+    public double? CpuWarmupMs { get; private set; }
+    public double? GpuWarmupMs { get; private set; }
     public double? CpuMs { get; private set; }
     public double? GpuMs { get; private set; }
     public string GpuStatus { get; private set; } = "unavailable";
@@ -73,9 +75,14 @@ internal sealed class LocalEmotionWorker : IDisposable
             {
                 var warm = Enumerable.Range(0, OriginalEmotionPolicy.MinimumSamples)
                     .Select(i => (float)(Math.Sin(i * .071) + .2 * Math.Sin(i * .13))).ToArray();
-                Run(worker.session, warm, out _);
+                Run(worker.session, warm, out var cpuWarm);
+                worker.CpuWarmupMs = cpuWarm;
                 if (worker.gpu is not null)
-                    try { Run(worker.gpu, warm, out _); }
+                    try
+                    {
+                        Run(worker.gpu, warm, out var gpuWarm);
+                        worker.GpuWarmupMs = gpuWarm;
+                    }
                     catch (Exception) { worker.DisableGpu("warmup_failed"); }
             }
             catch (Exception) { /* Real input retains the existing failure/fallback policy. */ }

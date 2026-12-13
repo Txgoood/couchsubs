@@ -15,7 +15,7 @@ public sealed class EmotionGpuPolicy
         if (Failed) return false;
         if (cpu.Length != gpu.Length || cpu.Length < 2 || cpu.Any(v => !float.IsFinite(v)) ||
             gpu.Any(v => !float.IsFinite(v)) || !double.IsFinite(cpuMs) || !double.IsFinite(gpuMs) ||
-            cpuMs <= 0 || gpuMs < 0 || (a is null) != (b is null) ||
+            cpuMs <= 0 || gpuMs <= 0 || (a is null) != (b is null) ||
             (a is not null && b is not null && a.Emotion != b.Emotion))
             return Reject();
         static double[] Probabilities(float[] x)
@@ -28,13 +28,13 @@ public sealed class EmotionGpuPolicy
             p.Zip(q, (x,y) => Math.Abs(x-y)).Max() > .03)
             return Reject();
         // Allow graph compilation on first comparison; require meaningful speed thereafter.
-        if (compared > 0 && gpuMs >= cpuMs * .9) return Reject();
+        if (compared > 0 && (gpuMs > 450 || gpuMs >= cpuMs * .9)) return Reject();
         compared++; sinceComparison = 0; slow = 0;
         return true;
     }
     public bool ObserveGpu(double ms)
     {
-        if (!Approved || !double.IsFinite(ms) || ms < 0) return Reject();
+        if (!Approved || !double.IsFinite(ms) || ms <= 0) return Reject();
         sinceComparison++;
         slow = ms > 450 ? slow + 1 : 0;
         return slow < 2 || Reject();

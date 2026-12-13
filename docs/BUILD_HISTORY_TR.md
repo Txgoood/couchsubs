@@ -204,3 +204,7 @@ Tekrarlanan OCR aynı bağlam sonucunu korur. Bazı kısa İngilizce deyim, olum
 ## Build 230 — Windows 0.3.80 ve webOS 0.9.108
 
 Hazır kütüphaneler oyun ve dil çifti başına ayrı saklanır. Eski tek dosya okunmaya devam eder. Bellekte en fazla üç yeni kapsam tutulur. İçe aktarmada önceki geçerli dosya yedeklenir. Çeviri hafızası penceresindeki Yedekle ve Geri yükle düğmeleri hazır kütüphane içindir. Kişisel düzeltmeler ayrı kalır.
+
+## Build 231 — Windows 0.3.81 ve webOS 0.9.109
+
+CPU ve DirectML ısınma süresi, işçi bellek kaydı, geçersiz ölçüm ve aşırı gecikmede CPU geri dönüşü.

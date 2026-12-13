@@ -107,6 +107,8 @@ internal static class IsolatedSpeakerWorker
                     name, count = (references.Get(name)?.Count ?? 0) + (learned.Get(name)?.Count ?? 0)
                 }).Where(profile => profile.count > 0).ToArray();
             Reply(new { protocol = 1, ready = true, modelLoaded = true, profiles, profileIssues,
+                cpuWarmupMs = emotion?.CpuWarmupMs, gpuWarmupMs = emotion?.GpuWarmupMs,
+                workerRssBytes = Environment.WorkingSet,
                 directMlAdapter = extractor.DirectMlAdapter, directMlDeviceIndex = extractor.DirectMlDeviceIndex });
             profileIssues.Clear();
             string? input;
