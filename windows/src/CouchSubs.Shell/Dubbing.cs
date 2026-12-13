@@ -686,7 +686,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                             score: latest.Score, character: latest.Character, line: line.DiagnosticId);
                 }
                 if (delivery is { } style) result = OriginalEmotionDelivery.ApplyEnvelope(result, style);
-                if (preview is null && FinishCurrentLine && Output == DubbingOutput.Computer &&
+                if (preview is null && !line.DirectTurkish && FinishCurrentLine && Output == DubbingOutput.Computer &&
                     line.EstimatedSourceEndMs is { } sourceEnd && number == Generation)
                 {
                     var now = Environment.TickCount64;
@@ -770,7 +770,9 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
             lock (gate)
             {
                 if (number != generation) return;
-                nextBudget = LiveDialogueFit.PlaybackBudget(ready.Line.EstimatedSourceEndMs, pcDialogue ? FollowingPcDeadline(now) : null, now);
+                nextBudget = pcDialogue && ready.Line.DirectTurkish
+                    ? LiveDialogueFit.DirectCaptionPlaybackBudget(ready.Line.EstimatedSourceEndMs, FollowingPcDeadline(now), now)
+                    : LiveDialogueFit.PlaybackBudget(ready.Line.EstimatedSourceEndMs, pcDialogue ? FollowingPcDeadline(now) : null, now);
             }
             var rate = PlaybackRateForBudget(speech.Duration * 1000, nextBudget);
             if (rate > 1)
@@ -794,9 +796,12 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                 if (pcDialogue) RecordPcDrop(ready.Line, now - ready.SubmittedMs, "expired_before_playback");
                 return;
             }
-            var followingTurnKnown = pcDialogue && FollowingPcDeadline(now) is not null;
+            var followingDeadline = pcDialogue ? FollowingPcDeadline(now) : null;
+            var followingTurnKnown = followingDeadline is not null;
             if (pcDialogue && ready.Line.EstimatedSourceEndMs is { } sourceEnd &&
-                !LiveDialogueFit.FitsWithEstimateGrace(milliseconds, sourceEnd, now, followingTurnKnown))
+                !(ready.Line.DirectTurkish
+                    ? LiveDialogueFit.DirectCaptionFits(milliseconds, sourceEnd, now, followingDeadline)
+                    : LiveDialogueFit.FitsWithEstimateGrace(milliseconds, sourceEnd, now, followingTurnKnown)))
             {
                 // The original translation remains available as subtitles. Do not start
                 // audio that would already be out of sync, and never cut a playing turn.

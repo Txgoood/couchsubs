@@ -31,6 +31,18 @@ public static class LiveDialogueFit
     // overrun when there is no known subsequent turn and the original start deadline holds.
     public static bool FitsWithEstimateGrace(double audioMs, long endMs, long nowMs, bool nextTurnKnown) =>
         Fits(audioMs, endMs + (nextTurnKnown ? 0 : EstimateGraceMs), nowMs);
+    // Direct Turkish captions are a reading-time estimate, not an acoustic stop.
+    // Allow bounded slack for natural Turkish delivery, but never extend the next turn deadline.
+    public const int DirectCaptionScanDelayMs = 120;
+    public static long? DirectCaptionPlaybackBudget(long? estimate, long? followingDeadline, long now) =>
+        PlaybackBudget(estimate is { } end ? end + 400 : null, followingDeadline, now);
+
+    public static bool DirectCaptionFits(double audioMs, long estimate, long now, long? followingDeadline)
+    {
+        var budget = DirectCaptionPlaybackBudget(estimate, followingDeadline, now);
+        return budget is { } available && audioMs <= available;
+    }
+
     public const int MinimumRetryBudgetMs = 650;
     public const double MaximumPlaybackRate = 1.15;
 

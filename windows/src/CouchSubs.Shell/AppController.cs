@@ -1305,7 +1305,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
                     }
                     var menuActive = Volatile.Read(ref inspectionCapture) != 0 || Volatile.Read(ref screenWork) is not null ||
                         Volatile.Read(ref manualOverlay) is not null || Environment.TickCount64 < Volatile.Read(ref fastCaptureUntil);
-                    try { await Task.Delay(menuActive ? 130 : 280, token.Token).ConfigureAwait(false); }
+                    try { await Task.Delay(DirectTurkishCaptions && settings.Dubbing.Enabled ? LiveDialogueFit.DirectCaptionScanDelayMs : menuActive ? 130 : 280, token.Token).ConfigureAwait(false); }
                     catch (OperationCanceledException) { break; }
                 }
             });
