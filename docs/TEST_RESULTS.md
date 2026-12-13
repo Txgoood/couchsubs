@@ -69,3 +69,7 @@ Release derlemesi temiz. 988 .NET testi geçti, Windows gerektiren 4 test atland
 ## 233
 
 569 çekirdek testi geçti. Rapor yüzdelikleri, bozuk ve eksik satırlar, bilinmeyen alanların ve kişi adlarının dışarı aktarılmaması doğrulandı.
+
+## 234
+
+1.017 .NET testi geçti, 4 yerel Windows testi atlandı. Beş geçerli JSON ama bozuk ayar örneği ve cihaz seçimi ile karakterleri koruyan dengeli ön ayar sınandı.

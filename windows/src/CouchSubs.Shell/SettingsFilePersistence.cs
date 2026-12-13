@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+using CouchSubs.Core.Dubbing;
 using System.IO;
 using System.Text.Json;
 
@@ -44,7 +45,7 @@ public static class SettingsFilePersistence
                 if (TryRead(path, out _))
                     File.Replace(temporary, path, path + ".bak", ignoreMetadataErrors: true);
                 else
-                    File.Move(temporary, path, overwrite: true);
+                    File.Replace(temporary, path, path + ".damaged-" + Guid.NewGuid().ToString("N"), ignoreMetadataErrors: true);
             }
             else
                 File.Move(temporary, path);
@@ -55,6 +56,20 @@ public static class SettingsFilePersistence
         }
     }
 
+    private static bool ValidGames(Dictionary<string, VoiceCast>? games) =>
+        games is not null && games.Keys.Distinct(StringComparer.OrdinalIgnoreCase).Count() == games.Count &&
+        games.All(pair => !string.IsNullOrWhiteSpace(pair.Key) && ValidCast(pair.Value));
+
+    private static bool ValidCast(VoiceCast? cast) =>
+        cast is { Assignments: not null, Groups: not null, SuggestedNames: not null,
+            LockedVoices: not null, AcousticMatchedVoices: not null, Aliases: not null, RemovedNames: not null,
+            AddedAt: not null, LastSpokenAt: not null } &&
+        cast.SuggestedNames.Keys.Distinct(StringComparer.OrdinalIgnoreCase).Count() == cast.SuggestedNames.Count &&
+        cast.Aliases.Values.All(value => !string.IsNullOrWhiteSpace(value)) &&
+        cast.Assignments.Values.All(voice => Enum.IsDefined(voice)) &&
+        cast.Groups.Values.All(group => Enum.IsDefined(group)) &&
+        Enum.IsDefined(cast.Narrator) && Enum.IsDefined(cast.Partner);
+
     private static bool TryRead(string path, out UserSettings? value)
     {
         value = null;
@@ -62,7 +77,13 @@ public static class SettingsFilePersistence
         {
             if (!File.Exists(path)) return false;
             value = JsonSerializer.Deserialize<UserSettings>(File.ReadAllText(path));
-            return value is not null && value.Dubbing is not null;
+            return value is { Region: not null, Style: not null, Dubbing: { } dubbing } &&
+                !string.IsNullOrWhiteSpace(value.SourceLanguage) && !string.IsNullOrWhiteSpace(value.TargetLanguage) &&
+                Enum.IsDefined(value.Source) && Enum.IsDefined(dubbing.Output) && Enum.IsDefined(dubbing.Engine) &&
+                Enum.IsDefined(dubbing.EmotionMode) && Enum.IsDefined(dubbing.AtmosphereMode) &&
+                Enum.IsDefined(dubbing.SpeechDetection) && !string.IsNullOrWhiteSpace(dubbing.ActiveGame) &&
+                dubbing.DeletedGameLibraries is not null && ValidCast(dubbing.Cast) &&
+                ValidGames(dubbing.GameCasts) && ValidGames(dubbing.GtaCatalogLegacyCasts);
         }
         catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException)
         {

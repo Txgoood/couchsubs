@@ -146,7 +146,7 @@ public partial class DubbingCard : UserControl
         {
             DubbingOutput.Tv => "LG webOS TV: CouchSubs TV uygulamasının bağlı ve açık olması gerekir. Oyun sesiyle Türkçe dublaj TV'den duyulur.",
             DubbingOutput.Agon => "Agon monitör: Türkçe ses Windows'un varsayılan ses çıkışından çalar. PS5'in HDMI kablosu tek başına PC sesini monitöre taşımaz; PC sesini monitöre veya hoparlöre ayrıca bağlayın.",
-            DubbingOutput.Headset => "PULSE 3D (deneysel): USB adaptörünü MSI bilgisayara takın ve Windows varsayılan ses çıkışı olarak PULSE 3D seçin. Ardından CouchSubs çevirisini durdurup yeniden başlatın. PS5 Remote Play oyun sesi ve Türkçe dublaj aynı çıkışta karıştırılır. USB adaptör PS5 üzerinde kalırsa çalışmaz; gerçek cihazda henüz test edilmedi.",
+            DubbingOutput.Headset => "PULSE 3D (deneysel): USB adaptörünü bilgisayarınıza takın ve Windows varsayılan ses çıkışı olarak PULSE 3D seçin. Ses gelmezse çeviriyi durdurup yeniden başlatın. PS5 Remote Play oyun sesi ve Türkçe dublaj aynı çıkışta karıştırılır. USB adaptör PS5 üzerinde kalırsa çalışmaz; gerçek cihazda henüz test edilmedi.",
             _ => "Türkçe dublaj bilgisayarın Windows varsayılan ses çıkışından çalar."
         };
         Error.Text = controller.DubbingError ?? "";
@@ -665,6 +665,9 @@ public partial class DubbingCard : UserControl
     {
         if (!loading && controller is not null) controller.Settings = change(controller.Settings);
     }
+
+    private void OnBalancedTiming(object sender, RoutedEventArgs e) =>
+        Update(s => s with { Dubbing = s.Dubbing.WithBalancedTiming() });
 
     private void OnEnabled(object sender, RoutedEventArgs e) =>
         Update(s => s with { Dubbing = s.Dubbing with { Enabled = Enabled.IsChecked == true } });

@@ -39,6 +39,12 @@ public enum SpeechDetectionEngine { Automatic, SileroOnnx, TextOnly }
 
 public sealed record DubbingSettings
 {
+    public DubbingSettings WithBalancedTiming() => this with
+    {
+        SmartTiming = true, MultiSpeakerSafety = true,
+        EmotionMode = DubbingEmotionMode.Balanced, ExpressiveSafety = true
+    };
+
     public bool Enabled { get; init; }
     /// <summary>Experimental speaker embeddings for PS5 audio without subtitle names.</summary>
     public bool AutoSpeakerTracking { get; init; } = true;

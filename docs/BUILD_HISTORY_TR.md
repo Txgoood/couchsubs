@@ -216,3 +216,7 @@ Görüntü imzası kilit dışında hesaplanır. Art arda üç yavaş OCR okumas
 ## Build 233 — Windows 0.3.83 ve webOS 0.9.111
 
 Gelişmiş ses ayarlarında yerel JSON tanılama özeti. İki günlük dosyasındaki izin verilen olaylar için p50, p95, en yüksek süre, örnek sayısı, ortalama güven ve farklı karakter sayısı. Serbest metinler, satır kimliği ve karakter adları dışarı aktarılmaz.
+
+## Build 234 — Windows 0.3.84 ve webOS 0.9.112
+
+Tek düğmeyle dengeli konuşma ayarı. Çıkış, seçili oyun, karakter profili ve cihaz kimliği değişmez. Yapısal olarak bozuk ayarlarda geçerli yedek kullanılır. Hasarlı dosya yeni kayıtta ayrı saklanır.

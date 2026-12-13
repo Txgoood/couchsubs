@@ -60,4 +60,41 @@ public sealed class SettingsFilePersistenceTests
             if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
         }
     }
+
+    [Theory]
+    [InlineData("""{"Dubbing":{"Cast":{"Assignments":null}}}""")]
+    [InlineData("""{"Dubbing":{"GameCasts":{"a":{},"A":{}}}}""")]
+    [InlineData("""{"Dubbing":{"GameCasts":{"test":null}}}""")]
+    [InlineData("""{"Dubbing":{"Output":999}}""")]
+    [InlineData("""{"Style":null}""")]
+    public void ValidJsonWithBrokenNestedSettingsRecoversBackup(string damaged)
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(dir.FullName, "settings.json");
+            SettingsFilePersistence.Save(path + ".bak", new UserSettings { ScreenHotkey = 0x74 });
+            File.WriteAllText(path, damaged);
+            var settings = SettingsFilePersistence.Load(path);
+            Assert.Equal(0x74, settings.ScreenHotkey);
+            SettingsFilePersistence.Save(path, settings);
+            Assert.Equal(damaged, File.ReadAllText(Assert.Single(Directory.GetFiles(dir.FullName, "*.damaged-*"))));
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
+    public void BalancedSettingsKeepDevicesAndVoiceProfiles()
+    {
+        var settings = new DubbingSettings { ActiveGame = "Example", PcAudioDeviceId = "audio",
+            Output = DubbingOutput.Headset, TurkishVoicePercent = 62, AutoSpeakerTracking = false };
+        var balanced = settings.WithBalancedTiming();
+        Assert.Equal(settings.Output, balanced.Output);
+        Assert.Equal(settings.PcAudioDeviceId, balanced.PcAudioDeviceId);
+        Assert.Same(settings.Cast, balanced.Cast);
+        Assert.Equal(62, balanced.TurkishVoicePercent);
+        Assert.True(balanced.SmartTiming);
+        Assert.False(balanced.AutoSpeakerTracking);
+        Assert.Equal(balanced, balanced.WithBalancedTiming());
+    }
 }
