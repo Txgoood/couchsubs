@@ -2,7 +2,8 @@
 """Resolve an immutable upstream revision, verify LFS SHA256, and smoke-test real speech.
 CI report is not an independent accuracy evaluation: RAVDESS may overlap training.
 """
-import argparse, hashlib, json, pathlib, time, urllib.request, zipfile, io, wave
+import argparse, hashlib, json, pathlib, time, urllib.request, urllib.error, zipfile, io, wave
+from ravdess_source import speech_archive
 import numpy as np
 import onnxruntime as ort
 from scipy.signal import resample_poly
@@ -58,8 +59,7 @@ def main():
     names = [canonical.get(labels[str(i)].lower(),labels[str(i)].lower()) for i in range(len(labels))]
     if not {"angry","fear","happy","sad","neutral"}.issubset(names): raise RuntimeError("Missing emotion classes")
     # Official RAVDESS actor archive; test only, not redistributed in installer.
-    archive = zipfile.ZipFile(args.fixture_archive or io.BytesIO(get(
-        "https://zenodo.org/records/1188976/files/Audio_Speech_Actors_01-24.zip?download=1")))
+    archive, prefix = speech_archive(get, args.fixture_archive)
     expected_codes = {"01":"neutral","03":"happy","04":"sad","05":"angry","06":"fear"}
     rows = []
     gpu = None
@@ -83,7 +83,7 @@ def main():
         matches = [f"Actor_{actor:02d}/03-01-{code}-01-{statement:02d}-01-{actor:02d}.wav"
                    for actor in range(1, 13) for statement in (1, 2)]
         for name in matches:
-            with wave.open(io.BytesIO(archive.read(name))) as w:
+            with wave.open(io.BytesIO(archive.read(prefix + name))) as w:
                 if w.getsampwidth()!=2: raise RuntimeError("Unexpected PCM")
                 audio = np.frombuffer(w.readframes(w.getnframes()),dtype="<i2").astype(np.float32).reshape(-1,w.getnchannels()).mean(1)/32768
                 rate = w.getframerate()
