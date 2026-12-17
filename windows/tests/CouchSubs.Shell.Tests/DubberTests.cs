@@ -32,6 +32,74 @@ public class DubberTests
         Assert.NotEmpty(audio.LastWav);
     }
 
+    [Fact]
+    public void DirectDuplicateWindowDistinguishesSpeakersAndResets()
+    {
+        var policy = new SmartDubbingTimingPolicy();
+        var a = new SpokenLine("a", "Bekle.", "Ali") { DirectTurkish = true };
+        Assert.True(policy.Accept([a], 100));
+        Assert.True(policy.Accept([a with { Turkish = "Nereye?" }], 150));
+        Assert.False(policy.Accept([a with { Turkish = "bekle…", TurnId = 9 }], 225));
+        Assert.True(policy.Accept([a with { Speaker = "Ece" }], 240));
+        Assert.True(policy.Accept([a with { OriginalTurn = 2 }], 250));
+        Assert.True(policy.Accept([a], 1001));
+        policy.Reset();
+        Assert.True(policy.Accept([a], 1002));
+    }
+
+    [Fact]
+    public void RecoveryPreservesFollowingDeadlineAndCapsDrift()
+    {
+        Assert.True(Dubber.CanRecover(1650, 1500, 1000, 2800));
+        Assert.False(Dubber.CanRecover(1650, 1500, 1000, 2700));
+        Assert.False(Dubber.CanRecover(2500, 1500, 1000, null));
+        Assert.Equal(-1, Dubber.ClauseBoundary(new string('a', 80)));
+    }
+
+    [Fact]
+    public async Task DirectClauseStartsBeforeTailAndKeepsVoice()
+    {
+        var audio = new FakeAudio();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var synth = new FakeSynth { SynthesisStarted = text =>
+        {
+            if (text.Contains("kapıya") && audio.Played == 1) started.TrySetResult();
+        }};
+        using var server = new SubtitleServer(0);
+        await using var dubber = new Dubber(new FakeModel(synth), audio, () => server, () => 8787,
+            a => a()) { FinishCurrentLine = true, Output = DubbingOutput.Computer };
+        int turns = 0;
+        dubber.PlaybackStarted += _ => turns++;
+        dubber.Speak([new SpokenLine("", "Beni biraz burada bekle, sonra hep birlikte arka kapıya doğru yürüyelim.", "Ali")
+            { DirectTurkish = true }]);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(4));
+        await WaitUntil(() => audio.Played == 2);
+        Assert.Equal(1, turns);
+        Assert.Equal(2, synth.Calls.Count);
+        Assert.Equal(synth.Calls[0].Voice, synth.Calls[1].Voice);
+        Assert.DoesNotContain("kapıya", synth.Calls[0].Text);
+    }
+
+    [Fact]
+    public async Task DirectCacheReusesAudioAndClearsOnStop()
+    {
+        var audio = new FakeAudio();
+        var synth = new FakeSynth();
+        using var server = new SubtitleServer(0);
+        await using var dubber = new Dubber(new FakeModel(synth), audio, () => server, () => 8787,
+            a => a()) { FinishCurrentLine = true, Output = DubbingOutput.Computer, EmotionMode = DubbingEmotionMode.Off };
+        var line = new SpokenLine("", "Gidelim.", "Ali") { DirectTurkish = true };
+        dubber.Speak([line]);
+        await WaitUntil(() => audio.Played == 1);
+        dubber.Speak([line with { OriginalTurn = 3 }]);
+        await WaitUntil(() => audio.Played == 2);
+        Assert.Single(synth.Calls);
+        dubber.Stop();
+        dubber.Speak([line]);
+        await WaitUntil(() => audio.Played == 3);
+        Assert.Equal(2, synth.Calls.Count);
+    }
+
     private sealed class FakeSynth : ISpeechSynthesizer
     {
         public List<(string Text, Uri Voice)> Calls { get; } = [];

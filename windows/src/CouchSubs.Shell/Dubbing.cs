@@ -195,7 +195,45 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
     private sealed record PendingSpeech(SpokenLine Line, DubbingVoice? Preview, long SubmittedMs, Func<bool>? CanStart);
     private sealed record ReadySpeech(SpeechAudio Audio, bool Preview, long SubmittedMs, long SynthesizedMs,
         SpokenLine Line, Func<bool>? CanStart, byte[]? PreparedWav, string? PreparedPath,
-        DubbingVoice Voice, bool SourceEmotion);
+        DubbingVoice Voice, bool SourceEmotion, string? Tail, OriginalDelivery? Delivery);
+    private bool preparingTail;
+    // Short clips only, scoped to the current session and exact engine input.
+    private readonly Dictionary<(string Text, Uri Voice), SpeechAudio> clips = new();
+
+    private async Task<SpeechAudio> GenerateAsync(ISpeechSynthesizer engine, string text, Uri voice,
+        CancellationToken token, int number, bool direct)
+    {
+        token.ThrowIfCancellationRequested();
+        if (direct)
+        {
+            lock (gate)
+                if (clips.TryGetValue((text, voice), out var cached))
+                {
+                    LiveDiagnostics.Record("dubbing.pc_cache_hit");
+                    return cached;
+                }
+        }
+        var raw = await engine.SynthesizeAsync(text, voice, token);
+        if (direct && raw.Samples.Length is > 0 and <= 96000)
+        {
+            lock (gate)
+                if (number == generation && !disposed)
+                {
+                    if (clips.Count >= 32) clips.Remove(clips.Keys.First());
+                    clips[(text, voice)] = raw;
+                }
+        }
+        return raw;
+    }
+
+    internal static int ClauseBoundary(string text)
+    {
+        if (text.Length < 64) return -1;
+        for (int i = 19; i < Math.Min(52, text.Length - 20); i++)
+            if (text[i] is ',' or '!' or '?' or ';' && text[i + 1] == ' ')
+                return i + 1;
+        return -1;
+    }
     public string? LastPlaybackSummary { get { lock (gate) return lastPlaybackSummary; } }
     private string? lastPlaybackSummary;
     private readonly SmartDubbingTimingPolicy timingPolicy = new();
@@ -303,7 +341,11 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
             }
             if (FinishCurrentLine) PruneExpiredDirect(submittedMs);
             foreach (var line in lines) queue.Add(new(line, null, submittedMs, canStart));
-            while (queue.Count > Backlog)
+            // Two extra slots only for a fresh burst of short direct replies.
+            var limit = FinishCurrentLine && Output == DubbingOutput.Computer &&
+                queue.All(p => p.Line.DirectTurkish && p.Line.Turkish.Length <= 32 &&
+                    submittedMs - p.SubmittedMs <= 900) ? Backlog + 2 : Backlog;
+            while (queue.Count > limit)
             {
                 // Preserve the newest turn and keep playback in chronological order.
                 var discard = FinishCurrentLine
@@ -391,6 +433,8 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
             pcDialogueWorking = false;
             finishingExpressiveLine = false;
             generation++;
+            preparingTail = false;
+            clips.Clear();
             timingPolicy.Reset();
             expressiveGuard.Reset();
             expressivePlanner.Reset();
@@ -504,7 +548,8 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
             {
                 if (number != generation) return;
                 finishingExpressiveLine = finishCurrent;
-                if (finishCurrent && FinishCurrentLine)
+                preparingTail = ready.Tail is not null;
+                if (finishCurrent && FinishCurrentLine && !preparingTail)
                     PrepareNext(number);
             }
             // The ordinary path still prepares the next line during playback.
@@ -523,6 +568,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                 {
                     if (number == generation)
                     {
+                        preparingTail = false;
                         finishingExpressiveLine = false;
                         if (finishCurrent) next = preparedDuringPlayback?.Task;
                         preparedDuringPlayback = null;
@@ -591,7 +637,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
     // Called with gate held, so the deadline belongs to the exact turn being dequeued.
     private void PrepareNext(int number)
     {
-        if (preparedDuringPlayback is not null) return;
+        if (preparingTail || preparedDuringPlayback is not null) return;
         PruneExpiredDirect(Environment.TickCount64);
         if (queue.Count == 0) return;
         var pending = queue[0];
@@ -678,6 +724,20 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                 character: original.Character, line: line.DiagnosticId ?? LiveDiagnostics.LineKey(line.Turkish));
         }
         var text = SpeechText.Prepare(preview is null ? Pronunciation.Apply(line.Turkish, pronunciations) : line.Turkish, emotion);
+        var direct = preview is null && FinishCurrentLine && Output == DubbingOutput.Computer && line.DirectTurkish;
+        string? tail = null;
+        // Split only an idle, long turn. Keep one speaker, one event and one generation.
+        if (direct && ClauseBoundary(text) is var cut && cut > 0)
+        {
+            lock (gate)
+                if (!finishingExpressiveLine && queue.Count == 0 &&
+                    PcDeadline(line, submittedMs) - Environment.TickCount64 >= 1500)
+                {
+                    var tag = emotion is { } mood ? $"[{mood.Tag()}] " : "";
+                    tail = tag + text[cut..].TrimStart();
+                    text = text[..cut];
+                }
+        }
         var url = new Uri($"http://127.0.0.1:{serverPort()}/voices/{voice.FileName()}.wav");
         return TrackSynth<ReadySpeech?>(async engine =>
         {
@@ -688,7 +748,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                         PcDeadline(line, submittedMs) - Environment.TickCount64, 0, PcQueueBudgetMilliseconds));
                 var token = operationCancellation.Token;
                 var timer = Stopwatch.StartNew();
-                var result = (await engine.SynthesizeAsync(text, url, token)).Tightened()
+                var result = (await GenerateAsync(engine, text, url, token, number, direct)).Tightened()
                     .WithVoiceRate(voice.PlaybackRate()).SoftEdges();
                 // The classifier can finish while TTS runs. Use only a matching envelope
                 // at this point, without re-synthesizing or delaying the pending line.
@@ -752,7 +812,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                         if (!disposed && number == generation) preparedPath = server().PrepareSpeech(preparedWav);
                 }
                 return new ReadySpeech(result, preview is not null, submittedMs, Environment.TickCount64,
-                    line, canStart, preparedWav, preparedPath, voice, delivery is not null);
+                    line, canStart, preparedWav, preparedPath, voice, delivery is not null, tail, delivery);
             }
             catch (OperationCanceledException) when (operationCancellation.IsCancellationRequested)
             {
@@ -781,6 +841,56 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
         });
     }
 
+    internal static bool CanRecover(double duration, long end, long now, long? following)
+    {
+        // A reading-time estimate is soft. The next turn's start deadline stays hard.
+        var latest = Math.Min(end + (following is null ? 1800 : 1450), following ?? long.MaxValue);
+        return LiveDialogueFit.Fits(duration, latest, now);
+    }
+
+    private Task<SpeechAudio?> PrepareTail(ReadySpeech ready, int number)
+    {
+        lock (gate)
+        {
+            if (number != generation || disposed) return Task.FromResult<SpeechAudio?>(null);
+            var stop = new CancellationTokenSource(PcQueueBudgetMilliseconds);
+            activeLineCancellation = stop;
+            return TrackSynth<SpeechAudio?>(async engine =>
+            {
+                try
+                {
+                    var uri = new Uri($"http://127.0.0.1:{serverPort()}/voices/{ready.Voice.FileName()}.wav");
+                    var clip = (await GenerateAsync(engine, ready.Tail!, uri, stop.Token, number, true))
+                        .Tightened().WithVoiceRate(ready.Voice.PlaybackRate()).SoftEdges();
+                    return ready.Delivery is { } style ? OriginalEmotionDelivery.ApplyEnvelope(clip, style) : clip;
+                }
+                catch (OperationCanceledException) when (stop.IsCancellationRequested)
+                {
+                    if (number == Generation) LiveDiagnostics.Record("dubbing.pc_tail_timeout");
+                    return null;
+                }
+                catch (Exception error)
+                {
+                    if (number == Generation) ReportFailure(error);
+                    return null;
+                }
+                finally
+                {
+                    lock (gate)
+                    {
+                        if (ReferenceEquals(activeLineCancellation, stop)) activeLineCancellation = null;
+                        if (number == generation && !disposed)
+                        {
+                            preparingTail = false;
+                            PrepareNext(number);
+                        }
+                    }
+                    stop.Dispose();
+                }
+            });
+        }
+    }
+
     private async Task PlayAsync(ReadySpeech ready, DubbingOutput output, int number)
     {
         var pcDialogue = output == DubbingOutput.Computer && FinishCurrentLine && !ready.Preview;
@@ -797,6 +907,12 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                     : LiveDialogueFit.PlaybackBudget(ready.Line.EstimatedSourceEndMs, pcDialogue ? FollowingPcDeadline(now) : null, now);
             }
             var rate = PlaybackRateForBudget(speech.Duration * 1000, nextBudget);
+            if (pcDialogue && ready.Line.DirectTurkish && speech.Duration >= .35)
+            {
+                lock (gate)
+                    if (FollowingPcDeadline(now) is not null)
+                        rate = Math.Max(rate, queue.Count > 0 ? 1.14 : 1.07);
+            }
             if (rate > 1)
             {
                 speech = speech.WithVoiceRate(rate);
@@ -822,7 +938,8 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
             var followingTurnKnown = followingDeadline is not null;
             if (pcDialogue && ready.Line.EstimatedSourceEndMs is { } sourceEnd &&
                 !(ready.Line.DirectTurkish
-                    ? LiveDialogueFit.DirectCaptionFits(milliseconds, sourceEnd, now, followingDeadline)
+                    ? LiveDialogueFit.DirectCaptionFits(milliseconds, sourceEnd, now, followingDeadline) ||
+                      CanRecover(milliseconds, sourceEnd, now, followingDeadline)
                     : LiveDialogueFit.FitsWithEstimateGrace(milliseconds, sourceEnd, now, followingTurnKnown)))
             {
                 // The original translation remains available as subtitles. Do not start
@@ -863,11 +980,31 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
         // Normal subtitle changes never stop a turn that already started.
         // Explicit Stop, source changes and shutdown still invalidate the generation.
         var timer = Stopwatch.StartNew();
+        var tail = ready.Tail is null ? null : PrepareTail(ready, number);
         while (number == Generation)
         {
             var elapsed = timer.ElapsedMilliseconds;
             if (tv is not null ? !tv.Waiting(elapsed, milliseconds) : elapsed >= milliseconds + 60L) break;
             await Task.Delay(25).ConfigureAwait(false);
+        }
+        if (tail is not null && await tail is { } continuation)
+        {
+            lock (gate)
+            {
+                if (disposed || number != generation) return;
+                var at = Environment.TickCount64;
+                var budget = LiveDialogueFit.DirectCaptionPlaybackBudget(ready.Line.EstimatedSourceEndMs,
+                    FollowingPcDeadline(at), at);
+                continuation = continuation.WithVoiceRate(PlaybackRateForBudget(continuation.Duration * 1000, budget));
+                audio.Play(continuation.ToWav());
+                LiveDiagnostics.Record("dubbing.pc_clause_gap", timer.ElapsedMilliseconds - milliseconds,
+                    line: ready.Line.DiagnosticId);
+            }
+            var remaining = (int)Math.Ceiling(continuation.Duration * 1000);
+            milliseconds += remaining;
+            timer.Restart();
+            while (number == Generation && timer.ElapsedMilliseconds < remaining + 60L)
+                await Task.Delay(25).ConfigureAwait(false);
         }
         if (number == Generation && tv?.Outcome is "error" or "blocked" or "timeout")
             ReportFailure(new InvalidOperationException($"TV ses oynatma sorunu ({tv.Outcome})."));
