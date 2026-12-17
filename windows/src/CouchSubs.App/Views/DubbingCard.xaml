@@ -42,6 +42,17 @@
                         <TextBlock Text="Windows dublaj çıkışı" Margin="0,0,0,6" />
                         <ComboBox x:Name="PcAudioDevice" AutomationProperties.Name="Windows dublaj çıkışı"
                                   DropDownOpened="OnPcAudioDevicesOpened" SelectionChanged="OnPcAudioDeviceChanged" />
+                        <StackPanel x:Name="VodkaPanel" Margin="0,10,0,0">
+                            <TextBlock Text="Türkçe dublaj sırasında Vodka oyun sesi" Margin="0,0,0,5"/>
+                            <ComboBox x:Name="VodkaLevel" SelectionChanged="OnVodkaLevel" AutomationProperties.Name="Vodka ses düzeyi">
+                                <ComboBoxItem Content="%10 · Türkçe ses öncelikli" Tag="10"/>
+                                <ComboBoxItem Content="%20 · Dengeli (önerilen)" Tag="20"/>
+                                <ComboBoxItem Content="%35 · Daha fazla oyun sesi" Tag="35"/>
+                                <ComboBoxItem Content="Kapalı · Oyun sesini koru" Tag="100"/>
+                            </ComboBox>
+                            <TextBlock Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,5,0,0"
+                                Text="Konuşurken Vodka’nın müzik, efekt ve diyalog sesi birlikte azalır. Replik bitince önceki ses düzeyi geri gelir."/>
+                        </StackPanel>
                         <CheckBox x:Name="PcDuckPxPlay" Content="Dublaj sırasında PXPlay sesini kıs"
                                   Margin="0,8,0,0" Checked="OnPcDuckChanged" Unchecked="OnPcDuckChanged" />
                     </StackPanel>

@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using CouchSubs.Core;
+using CouchSubs.Core.Dubbing;
 using CouchSubs.Shell;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
@@ -16,6 +17,9 @@ internal sealed class WindowsAudioOutput : IPcDubbingAudio
     private readonly List<(AudioSessionControl Session, float Original, float Applied)> ducked = [];
     private string? deviceId;
     private bool duckPxPlay;
+    private int vodkaPercent = 100;
+    private int releaseEpoch;
+    private bool vodkaActive;
     private WasapiOut? player;
     private WaveFileReader? wave;
     private MMDevice? endpoint;
@@ -35,14 +39,15 @@ internal sealed class WindowsAudioOutput : IPcDubbingAudio
         catch (COMException) { return []; }
     }
 
-    public void ConfigurePcOutput(string? selectedDeviceId, bool duck)
+    public void ConfigurePcOutput(string? selectedDeviceId, bool duck, int vodkaLevel)
     {
         lock (gate)
         {
-            if (deviceId == selectedDeviceId && duckPxPlay == duck) return;
+            if (deviceId == selectedDeviceId && duckPxPlay == duck && vodkaPercent == VodkaMix.Level(vodkaLevel)) return;
             StopCore();
             deviceId = selectedDeviceId;
             duckPxPlay = duck;
+            vodkaPercent = VodkaMix.Level(vodkaLevel);
         }
     }
 
@@ -50,18 +55,37 @@ internal sealed class WindowsAudioOutput : IPcDubbingAudio
     {
         lock (gate)
         {
-            StopCore();
-            using var devices = new MMDeviceEnumerator();
+            StopCore(keepMix: true);
             var started = Stopwatch.GetTimestamp();
             try
             {
+                using var devices = new MMDeviceEnumerator();
                 endpoint = SelectEndpoint(devices);
+                if (ducked.Count == 0)
+                {
+                    if (vodkaPercent < 100)
+                    {
+                        DuckGame(devices, "vodka", vodkaPercent);
+                        vodkaActive = ducked.Count != 0;
+                    }
+                    if (duckPxPlay) DuckGame(devices, "PXPlay", 45);
+                }
+                if (vodkaActive)
+                {
+                    var clip = SpeechAudio.FromWav(wav);
+                    var gain = VodkaMix.Gain(clip.Samples);
+                    if (gain > 1)
+                    {
+                        for (int i = 0; i < clip.Samples.Length; i++) clip.Samples[i] *= (float)gain;
+                        wav = clip.ToWav();
+                    }
+                    LiveDiagnostics.Record("dubbing.vodka_mix", source: vodkaPercent.ToString(), score: (float)gain);
+                }
                 wave = new WaveFileReader(new MemoryStream(wav, writable: false));
                 var next = new WasapiOut(endpoint, AudioClientShareMode.Shared, true, 80);
                 player = next;
                 next.PlaybackStopped += OnPlaybackStopped;
                 next.Init(wave);
-                if (duckPxPlay) DuckPxPlay(devices);
                 next.Play();
                 LiveDiagnostics.Record("dubbing.windows.accepted", Stopwatch.GetElapsedTime(started).TotalMilliseconds);
             }
@@ -91,9 +115,9 @@ internal sealed class WindowsAudioOutput : IPcDubbingAudio
         return devices.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
     }
 
-    private void DuckPxPlay(MMDeviceEnumerator devices)
+    private void DuckGame(MMDeviceEnumerator devices, string processName, int percent)
     {
-        var processes = Process.GetProcessesByName("PXPlay");
+        var processes = Process.GetProcessesByName(processName);
         try
         {
             var ids = processes.Select(process => (uint)process.Id).ToHashSet();
@@ -112,7 +136,8 @@ internal sealed class WindowsAudioOutput : IPcDubbingAudio
                         {
                             if (!ids.Contains(session.GetProcessID)) continue;
                             var original = session.SimpleAudioVolume.Volume;
-                            var applied = original * 0.45f;
+                            if (session.SimpleAudioVolume.Mute || original <= 0) continue;
+                            var applied = processName == "vodka" ? VodkaMix.Target(original, percent) : original * .45f;
                             session.SimpleAudioVolume.Volume = applied;
                             ducked.Add((session, original, applied));
                             retained = true;
@@ -125,7 +150,7 @@ internal sealed class WindowsAudioOutput : IPcDubbingAudio
         }
         catch (COMException error)
         {
-            Trace.TraceWarning("PXPlay ducking: {0}", error.Message);
+            Trace.TraceWarning("{0} ducking: {1}", processName, error.Message);
         }
         finally { foreach (var process in processes) process.Dispose(); }
     }
@@ -139,7 +164,8 @@ internal sealed class WindowsAudioOutput : IPcDubbingAudio
             {
                 if (!ReferenceEquals(player, sender)) return;
                 if (e.Exception is { } error) Trace.TraceWarning("Windows dubbing playback: {0}", error);
-                StopCore();
+                StopCore(keepMix: vodkaActive);
+                if (vodkaActive) _ = ReleaseAfterGap(releaseEpoch);
             }
         });
     }
@@ -149,8 +175,19 @@ internal sealed class WindowsAudioOutput : IPcDubbingAudio
         lock (gate) StopCore();
     }
 
-    private void StopCore()
+    private async Task ReleaseAfterGap(int epoch)
     {
+        // A short hold bridges adjacent clauses without pumping game volume.
+        await Task.Delay(180).ConfigureAwait(false);
+        lock (gate)
+        {
+            if (releaseEpoch == epoch && player is null) RestoreGame();
+        }
+    }
+
+    private void StopCore(bool keepMix = false)
+    {
+        releaseEpoch++;
         try
         {
             if (player is { } previous)
@@ -167,18 +204,24 @@ internal sealed class WindowsAudioOutput : IPcDubbingAudio
             wave = null;
             endpoint?.Dispose();
             endpoint = null;
-            foreach (var (session, original, applied) in ducked)
-            {
-                try
-                {
-                    // Respect manual volume adjustments made while speech was playing.
-                    if (Math.Abs(session.SimpleAudioVolume.Volume - applied) < 0.001f)
-                        session.SimpleAudioVolume.Volume = original;
-                }
-                catch (COMException) { }
-                finally { session.Dispose(); }
-            }
-            ducked.Clear();
+            if (!keepMix) RestoreGame();
         }
+    }
+
+    private void RestoreGame()
+    {
+        vodkaActive = false;
+        foreach (var (session, original, applied) in ducked)
+        {
+            try
+            {
+                // Respect manual volume adjustments made while speech was playing.
+                if (VodkaMix.Unchanged(session.SimpleAudioVolume.Volume, applied))
+                    session.SimpleAudioVolume.Volume = original;
+            }
+            catch (COMException) { }
+            finally { session.Dispose(); }
+        }
+        ducked.Clear();
     }
 }

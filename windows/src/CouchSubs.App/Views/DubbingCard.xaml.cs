@@ -157,6 +157,9 @@ public partial class DubbingCard : UserControl
             .Replace("%lld", ((int)(controller.DubbingProgress * 100)).ToString()).Replace("%%", "%");
         PcAudioPanel.Visibility = controller.IsPcMode ? Visibility.Visible : Visibility.Collapsed;
         RemoteOutputPanel.Visibility = controller.IsPcMode ? Visibility.Collapsed : Visibility.Visible;
+        VodkaPanel.Visibility = GameTitleDetector.Detect(settings.ActiveGame) == "GTA 6"
+            ? Visibility.Visible : Visibility.Collapsed;
+        VodkaLevel.SelectedIndex = settings.VodkaMixPercent switch { 10 => 0, 35 => 2, 100 => 3, _ => 1 };
         PcDuckPxPlay.IsChecked = settings.PcDuckPxPlay;
         if (controller.IsPcMode && PcAudioDevice.ItemsSource is null) RefreshPcAudioDevices();
         (settings.Output switch
@@ -759,6 +762,12 @@ public partial class DubbingCard : UserControl
     {
         if (PcAudioDevice.SelectedValue is string id)
             Update(s => s with { Dubbing = s.Dubbing with { PcAudioDeviceId = id.Length > 0 ? id : null } });
+    }
+
+    private void OnVodkaLevel(object sender, SelectionChangedEventArgs e)
+    {
+        if (VodkaLevel.SelectedItem is ComboBoxItem { Tag: string tag } && int.TryParse(tag, out var value))
+            Update(s => s with { Dubbing = s.Dubbing with { VodkaMixPercent = value } });
     }
 
     private void OnPcDuckChanged(object sender, RoutedEventArgs e)

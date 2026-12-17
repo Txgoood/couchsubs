@@ -70,6 +70,7 @@ public sealed record DubbingSettings
     public DubbingOutput Output { get; init; } = DubbingOutput.Tv;
     public string? PcAudioDeviceId { get; init; }
     public bool PcDuckPxPlay { get; init; }
+    public int VodkaMixPercent { get; init; } = 20;
     /// <summary>Keep at least this percentage of PS5 game ambience while speaking (PULSE 3D mixer only).</summary>
     public int GameAtmospherePercent { get; init; } = 82;
     /// <summary>Turkish voice level on shared PULSE 3D output; other outputs are unaffected.</summary>
@@ -105,7 +106,7 @@ public readonly record struct DubbingAudioDevice(string Id, string Name);
 public interface IPcDubbingAudio : IAudioOutput
 {
     IReadOnlyList<DubbingAudioDevice> Devices();
-    void ConfigurePcOutput(string? deviceId, bool duckPxPlay);
+    void ConfigurePcOutput(string? deviceId, bool duckPxPlay, int vodkaPercent);
 }
 
 public readonly record struct SpeechObservation(bool Voiced, float? Score, float? Rms);

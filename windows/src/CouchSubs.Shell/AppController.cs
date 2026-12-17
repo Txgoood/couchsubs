@@ -2563,7 +2563,9 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
     {
         if (services.Audio is IPcDubbingAudio audio)
             audio.ConfigurePcOutput(IsPcMode ? settings.Dubbing.PcAudioDeviceId : null,
-                IsPcMode && settings.Dubbing.PcDuckPxPlay);
+                IsPcMode && settings.Dubbing.PcDuckPxPlay,
+                IsPcMode && GameTitleDetector.Detect(settings.Dubbing.ActiveGame) == "GTA 6"
+                    ? settings.Dubbing.VodkaMixPercent : 100);
     }
 
     public Task<int> PrepareDialogueAsync(IProgress<int> progress, CancellationToken token)
@@ -2815,7 +2817,8 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
         if (IsPcMode && (now.Enabled != old.Enabled || now.AutoSpeakerTracking != old.AutoSpeakerTracking ||
                          now.SpeechDetection != old.SpeechDetection))
             RefreshPxPlayAudio();
-        if (now.PcAudioDeviceId != old.PcAudioDeviceId || now.PcDuckPxPlay != old.PcDuckPxPlay)
+        if (now.PcAudioDeviceId != old.PcAudioDeviceId || now.PcDuckPxPlay != old.PcDuckPxPlay ||
+            now.VodkaMixPercent != old.VodkaMixPercent || now.ActiveGame != old.ActiveGame)
         {
             dubber?.Stop();
             ConfigureDubbingAudio();
