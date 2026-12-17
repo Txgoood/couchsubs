@@ -119,6 +119,20 @@ internal sealed class LocalTranslationLibrary
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return Empty; }
     }
+    private static IEnumerable<Entry> ReadEnglish(string path)
+    {
+        if (!Path.GetExtension(path).Equals(".tsv", StringComparison.OrdinalIgnoreCase))
+        {
+            using var input = File.OpenRead(path);
+            return JsonSerializer.Deserialize<Entry[]>(input, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+                ?? throw new JsonException();
+        }
+        // dump_en.tsv writes a trailing empty translation column.
+        return File.ReadLines(path).Select(line => line.Split('\t'))
+            .Where(c => c.Length is 2 or 3 && c[1].Length <= 4096)
+            .Select(c => new Entry(c[0], Unescape(c[1])));
+    }
+
     public static (LocalTranslationLibrary Library, LibraryImportReport Report) Import(TranslationMemoryScope scope, string json, string[] files, string source, string destination)
     {
         var watch = Stopwatch.StartNew();
@@ -136,10 +150,8 @@ internal sealed class LocalTranslationLibrary
         }
         var en = new Dictionary<string,string>(StringComparer.Ordinal);
         var badEn = new HashSet<string>(StringComparer.Ordinal);
-        using (var f = File.OpenRead(json))
         {
-            var entries = JsonSerializer.Deserialize<Entry[]>(f, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? throw new JsonException();
-            foreach (var e in entries)
+            foreach (var e in ReadEnglish(json))
             {
                 if (e is null || Hash(e.Label) is not {} h || string.IsNullOrWhiteSpace(e.Text)) continue;
                 if (en.TryGetValue(h, out var old) && old != e.Text) badEn.Add(h);

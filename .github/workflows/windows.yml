@@ -140,7 +140,7 @@ jobs:
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
       DOTNET_NOLOGO: "1"
       # This development branch produces independent Windows builds.
-      WINDOWS_ONLY: ${{ (github.ref == 'refs/heads/feat/windows-direct-turkish-captions-239' || github.ref == 'refs/heads/feat/windows-direct-turkish-sync-242') && 'true' || 'false' }}
+      WINDOWS_ONLY: ${{ (github.ref == 'refs/heads/feat/windows-direct-turkish-captions-239' || github.ref == 'refs/heads/feat/windows-direct-turkish-sync-242' || github.ref == 'refs/heads/feat/windows-turkish-dialogue-library-245') && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -262,6 +262,22 @@ jobs:
         run: |
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then VERSION="${GITHUB_REF_NAME#v}"; else VERSION="$(sed -n 's/.*<Version>\([^<]*\)<\/Version>.*/\1/p' windows/Directory.Build.props)"; fi
           dotnet publish windows/src/CouchSubs.App -c Release -r win-x64 --self-contained -o publish/CouchSubs -p:Version="$VERSION"
+
+      - name: Verify and bundle Turkish story and NPC translations
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://raw.githubusercontent.com/emretascii/gta6-tr-yama/749f01ba4f3c604de92193cdc7fce877718c58f8
+          mkdir -p publish/CouchSubs/gta-dialogue
+          cd publish/CouchSubs/gta-dialogue
+          for name in 06_story_subtitles.tsv 07_ped_dialogue.tsv; do
+            curl -fsSL --retry 4 --retry-all-errors "$base/tr_yama/$name" -o "$name"
+          done
+          echo 'd7fa08c7c8896da21d1343843060bae0fb4d1cd6316fba3e7c011a6d20df4817  06_story_subtitles.tsv' | sha256sum -c -
+          echo '4a8c293f5a70d9543bcf5827f7a89c93e476197086576ea84b6134539203b22e  07_ped_dialogue.tsv' | sha256sum -c -
+          curl -fsSL --retry 4 --retry-all-errors "$base/LICENSE" -o LICENSE.txt
+          test "$(git hash-object --no-filters LICENSE.txt)" = 1a908c0c9e7be66a21cfb3d246346be830d55217
+          echo 'https://github.com/emretascii/gta6-tr-yama/tree/749f01ba4f3c604de92193cdc7fce877718c58f8' > SOURCE.txt
 
       - name: Smart Dubbing analiz dosyaları Windows paketinde mi
         shell: pwsh

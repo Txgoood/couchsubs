@@ -117,17 +117,21 @@ public partial class TranslationMemoryWindow : Window
     {
         if (writing) return;
         if (MessageBox.Show("Yalnızca kullanım hakkınız bulunan İngilizce ve Türkçe verileri seçin. İçe aktarma yalnız bu oyun ve dil çiftinin hazır kütüphanesini değiştirir. Kişisel hafıza korunur.", "Yerel çeviri kütüphanesi", MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
-        var en = new Microsoft.Win32.OpenFileDialog { Filter = "JSON (*.json)|*.json", Title = "İngilizce JSON (label, text)" };
+        var en = new Microsoft.Win32.OpenFileDialog { Filter = "İngilizce metinler|*.json;*.tsv", Title = "İngilizce dump_en.tsv veya JSON (label, text)" };
         if (en.ShowDialog(this) != true) return;
         var tr = new Microsoft.Win32.OpenFileDialog { Filter = "TSV (*.tsv)|*.tsv", Multiselect = true, Title = "Türkçe hash + metin TSV dosyaları" };
-        if (tr.ShowDialog(this) != true) return;
+        var bundled = GameTitleDetector.Detect(scope.Game) == "GTA 6" &&
+            scope.SourceLanguage == "en" && scope.TargetLanguage == "tr" && GtaDialogue.Files.All(File.Exists) &&
+            MessageBox.Show(this, "Paketteki GTA VI hikâye ve NPC çevirileri kullanılsın mı?", "Türkçe kaynak",
+                MessageBoxButton.YesNo) == MessageBoxResult.Yes;
+        if (!bundled && tr.ShowDialog(this) != true) return;
         writing = true;
         ImportButton.IsEnabled = false;
         UpdateButtons();
         Status.Text = "Yerel kütüphane hazırlanıyor...";
         try
         {
-            var report = await controller.ImportTranslationLibraryAsync(scope, en.FileName, tr.FileNames, "User-provided; permission confirmed by user");
+            var report = await controller.ImportTranslationLibraryAsync(scope, en.FileName, bundled ? GtaDialogue.Files : tr.FileNames, bundled ? "https://github.com/emretascii/gta6-tr-yama" : "User-provided; permission confirmed by user");
             ListType.SelectedIndex = 2;
             RefreshEntries();
             Status.Text = $"EN: {report.English} · TR: {report.Turkish} · Ortak hash: {report.Matched} · Belirsiz metin: {report.Ambiguous} · Hazır: {report.Ready} · {report.Milliseconds} ms";

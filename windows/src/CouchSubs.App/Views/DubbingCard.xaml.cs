@@ -22,11 +22,38 @@ public partial class DubbingCard : UserControl
     private readonly DispatcherTimer healthTimer = new()
     { Interval = TimeSpan.FromSeconds(5) };
 
+    private CancellationTokenSource? batch;
+    private async void OnPrepareDialogue(object sender, RoutedEventArgs e)
+    {
+        if (controller is null) return;
+        if (batch is not null) { batch.Cancel(); return; }
+        using var stop = new CancellationTokenSource();
+        batch = stop;
+        PrepareDialogue.Content = "Hazırlamayı durdur";
+        DialogueProgress.Text = "Kütüphane kontrol ediliyor…";
+        try
+        {
+            var count = await controller.PrepareDialogueAsync(new Progress<int>(n =>
+            {
+                if (ReferenceEquals(batch, stop)) DialogueProgress.Text = $"{n} / 1.000";
+            }), stop.Token);
+            DialogueProgress.Text = $"{count} ses doğrulandı.";
+        }
+        catch (OperationCanceledException) { DialogueProgress.Text = "Durduruldu. Hazır sesler korundu."; }
+        catch (Exception error) { DialogueProgress.Text = error.Message; }
+        finally { batch = null; PrepareDialogue.Content = "Sesleri hazırla"; }
+    }
+
     public DubbingCard()
     {
         InitializeComponent();
         healthTimer.Tick += (_, _) =>
         {
+            if (controller is not null && DialogueStats.IsVisible)
+            {
+                GtaDialogue.Shared.Start();
+                DialogueStats.Text = GtaDialogue.Shared.Status;
+            }
             if (controller is not null && DubbingHealthInfo.IsVisible)
                 DubbingHealthInfo.Text = controller.DubbingHealthSummary;
         };
@@ -36,6 +63,7 @@ public partial class DubbingCard : UserControl
         Credits.Text = Localizer.Current["Voices: Pocket TTS Turkish (wite-tech, CC BY 4.0) with Kyutai's pocket-tts. The voices are synthetic, not real people."];
         Unloaded += (_, _) =>
         {
+            batch?.Cancel();
             healthTimer.Stop();
             if (controller is not null) controller.PropertyChanged -= OnChanged;
         };

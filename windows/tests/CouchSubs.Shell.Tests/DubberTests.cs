@@ -100,6 +100,33 @@ public class DubberTests
         Assert.Equal(2, synth.Calls.Count);
     }
 
+    [Fact]
+    public async Task PreparedDirectLineBypassesSynthesisAndUnknownFallsBack()
+    {
+        using var dir = new TemporaryDialogueFolder();
+        var library = new GtaDialogue(dir.Path);
+        library.Clips.Save(SpeechText.Prepare("Buraya gel."),"male_1",new SpeechAudio([.1f,.2f,.3f],24000));
+        var audio = new FakeAudio();
+        var synth = new FakeSynth();
+        using var server = new SubtitleServer(0);
+        await using var dubber = new Dubber(new FakeModel(synth), audio, () => server, () => 8787, a=>a())
+        { Dialogue = library, FinishCurrentLine = true, Output = DubbingOutput.Computer, EmotionMode = DubbingEmotionMode.Off };
+        var line = new SpokenLine("", "Buraya gel.") { DirectTurkish = true, ForceNarrator = true };
+        dubber.Speak([line]);
+        await WaitUntil(()=>audio.Played == 1);
+        Assert.Empty(synth.Calls);
+        dubber.Speak([line with { Turkish = "Neredesin?" }]);
+        await WaitUntil(()=>audio.Played == 2);
+        Assert.Single(synth.Calls);
+    }
+
+    private sealed class TemporaryDialogueFolder : IDisposable
+    {
+        private readonly DirectoryInfo dir = Directory.CreateTempSubdirectory("dub-");
+        public string Path => dir.FullName;
+        public void Dispose() { try { dir.Delete(true); } catch (IOException) { } }
+    }
+
     private sealed class FakeSynth : ISpeechSynthesizer
     {
         public List<(string Text, Uri Voice)> Calls { get; } = [];

@@ -2566,6 +2566,15 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
                 IsPcMode && settings.Dubbing.PcDuckPxPlay);
     }
 
+    public Task<int> PrepareDialogueAsync(IProgress<int> progress, CancellationToken token)
+    {
+        if (GameTitleDetector.Detect(settings.Dubbing.ActiveGame) != "GTA 6" ||
+            services.Dubbing is not { IsInstalled: true } model)
+            throw new InvalidOperationException("GTA 6 profilini seçin ve doğal sesleri indirin.");
+        var voice = settings.Dubbing.Cast.Narrator;
+        return Task.Run(() => GtaDialogue.Shared.PrepareAsync(model, voice, progress, token), token);
+    }
+
     private Dubber? MakeDubber()
     {
         if (dubber is not null) return dubber;
@@ -2573,8 +2582,11 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
         var audio = settings.Source != GameSource.Pc && settings.Dubbing.Output == DubbingOutput.Headset && pulseAudioActive && services.GameAudio is { } game
             ? (IAudioOutput)game : fallbackAudio;
         ConfigureDubbingAudio();
+        var gta = GameTitleDetector.Detect(settings.Dubbing.ActiveGame) == "GTA 6";
+        if (gta) GtaDialogue.Shared.Start();
         var made = new Dubber(model, audio, () => server, () => ServerPort, post)
         {
+            Dialogue = gta ? GtaDialogue.Shared : null,
             Cast = ActiveVoiceCast(settings.Dubbing),
             Engine = settings.Dubbing.Engine,
             EmotionMode = settings.Dubbing.EmotionMode,

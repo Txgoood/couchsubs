@@ -197,6 +197,35 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
         SpokenLine Line, Func<bool>? CanStart, byte[]? PreparedWav, string? PreparedPath,
         DubbingVoice Voice, bool SourceEmotion, string? Tail, OriginalDelivery? Delivery);
     private bool preparingTail;
+    private readonly Dictionary<(string Text, Uri Voice), (string Text, Uri Voice)> transitions = new();
+    private (string Text, Uri Voice)? previousClip;
+    private long previousClipTime;
+
+    // Never play a prediction. Warm one exact cache key after a repeated sequence.
+    private void ObserveClip(string text, Uri voice, int number, DialogueClips library)
+    {
+        lock (gate)
+        {
+            if (number != generation || disposed) return;
+            var current = (text, voice);
+            var now = Environment.TickCount64;
+            if (previousClip is { } last && last != current && now - previousClipTime <= 12000)
+            {
+                if (transitions.Count >= 512) transitions.Clear();
+                transitions[last] = current;
+            }
+            previousClip = current;
+            previousClipTime = now;
+            if (!transitions.TryGetValue(current, out var next) || clips.ContainsKey(next)) return;
+            _ = Task.Run(() =>
+            {
+                var saved = library.Read(next.Text, Path.GetFileNameWithoutExtension(next.Voice.AbsolutePath));
+                if (saved is null || saved.Samples.Length > 96000) return;
+                lock (gate)
+                    if (number == generation && !disposed && clips.Count < 32) clips.TryAdd(next, saved);
+            });
+        }
+    }
     // Short clips only, scoped to the current session and exact engine input.
     private readonly Dictionary<(string Text, Uri Voice), SpeechAudio> clips = new();
 
@@ -204,6 +233,8 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
         CancellationToken token, int number, bool direct)
     {
         token.ThrowIfCancellationRequested();
+        if (direct && Engine == DubbingEngine.Natural && Dialogue is { } gta)
+            ObserveClip(text, voice, number, gta.Clips);
         if (direct)
         {
             lock (gate)
@@ -213,7 +244,16 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                     return cached;
                 }
         }
+        var library = Engine == DubbingEngine.Natural ? Dialogue?.Clips : null;
+        var reference = Path.GetFileNameWithoutExtension(voice.AbsolutePath);
+        if (library?.Read(text, reference) is { } saved)
+        {
+            LiveDiagnostics.Record("dubbing.pc_library_hit");
+            return saved;
+        }
         var raw = await engine.SynthesizeAsync(text, voice, token);
+        if (library is not null && !token.IsCancellationRequested && number == Generation)
+            _ = Task.Run(() => library.Save(text, reference, raw));
         if (direct && raw.Samples.Length is > 0 and <= 96000)
         {
             lock (gate)
@@ -238,6 +278,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
     private string? lastPlaybackSummary;
     private readonly SmartDubbingTimingPolicy timingPolicy = new();
     private int lateLines;
+    public GtaDialogue? Dialogue { get; init; }
     public bool SmartTiming { get; set; }
     public int LateLines => Volatile.Read(ref lateLines);
     public event Action<SpokenLine>? PlaybackStarted;
@@ -319,6 +360,8 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
     public void Speak(IReadOnlyList<SpokenLine> lines, Func<bool>? canStart = null)
     {
         if (lines.Count == 0) return;
+        if (Dialogue is { } dialogue && lines[0].DirectTurkish)
+            lines = lines.Select(l => l with { Turkish = dialogue.Correct(l.Turkish) }).ToArray();
         if ((FinishCurrentLine || SmartTiming) && lines.Count > 1) lines = JoinSameSpeaker(lines);
         if (lines[0].PlayBeforeMs is null && canStart?.Invoke() == false)
         {
@@ -435,6 +478,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
             generation++;
             preparingTail = false;
             clips.Clear();
+            previousClip = null;
             timingPolicy.Reset();
             expressiveGuard.Reset();
             expressivePlanner.Reset();

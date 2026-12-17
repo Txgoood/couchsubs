@@ -201,7 +201,12 @@
                         </ComboBox>
                         <TextBlock Text="Diğer yapay zekâ motorları henüz paketlenmedi. Metin tabanlı mod orijinal OCR, çeviri ve Türkçe dublajı korur; ses iziyle konuşmacı ayrıştırma devreden çıkar."
                                    Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,5,0,8" />
-                        <TextBlock Text="Build #160 · Dublaj sağlık paneli" FontWeight="SemiBold" Margin="0,10,0,5" />
+                        <TextBlock Text="Dublaj sağlık paneli" FontWeight="SemiBold" Margin="0,10,0,5" />
+                        <TextBlock Text="GTA VI · Yerel replik kütüphanesi" FontWeight="SemiBold" Margin="0,8,0,4" />
+                        <TextBlock Text="Sık geçen 1.000 Türkçe repliği anlatıcı sesiyle hazırlar. Diğer sesler oyun sırasında kaydedilir. Kaynak: github.com/emretascii/gta6-tr-yama" Style="{StaticResource HintText}" TextWrapping="Wrap" />
+                        <Button x:Name="PrepareDialogue" Content="Sesleri hazırla" Click="OnPrepareDialogue" HorizontalAlignment="Left" Margin="0,6,0,4"/>
+                        <TextBlock x:Name="DialogueProgress" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="DialogueStats" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,0,0,8"/>
                         <TextBlock x:Name="DubbingHealthInfo" Style="{StaticResource HintText}"
                                    TextWrapping="Wrap" Margin="0,0,0,6" />
                         <TextBlock Text="Yalnızca istatistikleri kontrol eder; oyun sesi ve dublaj otomatik durdurulmaz. 5 saniyede bir güncellenir."

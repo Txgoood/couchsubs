@@ -4,10 +4,10 @@
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>0.3.94</Version>
-    <AssemblyVersion>0.3.94.244</AssemblyVersion>
-    <FileVersion>0.3.94.244</FileVersion>
-    <InformationalVersion>0.3.94-live-dialogue.244</InformationalVersion>
+    <Version>0.3.95</Version>
+    <AssemblyVersion>0.3.95.245</AssemblyVersion>
+    <FileVersion>0.3.95.245</FileVersion>
+    <InformationalVersion>0.3.95-dialogue-library.245</InformationalVersion>
     <Company>Enmera</Company>
     <Product>CouchSubs</Product>
     <Copyright>AGPL-3.0. Uses chiaki-ng (AGPL-3.0).</Copyright>
