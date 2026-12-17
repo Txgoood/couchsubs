@@ -103,6 +103,11 @@ public interface IAudioOutput
 /// <summary>İsteğe bağlı oyun+dublaj miks çıkışı; sıradan TV/PC modları bu arayüzü kullanmaz.</summary>
 public readonly record struct DubbingAudioDevice(string Id, string Name);
 
+public interface IPlaybackCompletion
+{
+    bool Finished { get; }
+}
+
 public interface IPcDubbingAudio : IAudioOutput
 {
     IReadOnlyList<DubbingAudioDevice> Devices();
@@ -793,7 +798,8 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                         PcDeadline(line, submittedMs) - Environment.TickCount64, 0, PcQueueBudgetMilliseconds));
                 var token = operationCancellation.Token;
                 var timer = Stopwatch.StartNew();
-                var result = (await GenerateAsync(engine, text, url, token, number, direct)).Tightened()
+                var raw = await GenerateAsync(engine, text, url, token, number, direct);
+                var result = (direct ? raw.Tightened(.14, .015, .04) : raw.Tightened())
                     .WithVoiceRate(voice.PlaybackRate()).SoftEdges();
                 // The classifier can finish while TTS runs. Use only a matching envelope
                 // at this point, without re-synthesizing or delaying the pending line.
@@ -955,12 +961,14 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
             if (pcDialogue && ready.Line.DirectTurkish && speech.Duration >= .35)
             {
                 lock (gate)
-                    if (FollowingPcDeadline(now) is not null)
-                        rate = Math.Max(rate, queue.Count > 0 ? 1.14 : 1.07);
+                    rate = CaptionTempo.Rate(rate, now - (ready.Line.ObservedMs ?? ready.SubmittedMs),
+                        FollowingPcDeadline(now) is not null, queue.Count > 0 && preparedDuringPlayback is not null);
+                if (rate > 1.1) speech = speech.Tightened(.09, .015, .035);
             }
             if (rate > 1)
             {
-                speech = speech.WithVoiceRate(rate);
+                speech = pcDialogue && ready.Line.DirectTurkish
+                    ? CaptionTempo.Fit(speech, rate) : speech.WithVoiceRate(rate);
                 LiveDiagnostics.Record(pcDialogue ? "dubbing.pc_playback_rate" : "dubbing.playback_rate", score: (float)rate,
                     line: ready.Line.DiagnosticId ?? LiveDiagnostics.LineKey(ready.Line.Turkish));
             }
@@ -1026,11 +1034,13 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
         // Explicit Stop, source changes and shutdown still invalidate the generation.
         var timer = Stopwatch.StartNew();
         var tail = ready.Tail is null ? null : PrepareTail(ready, number);
+        var completion = pcDialogue && ready.Line.DirectTurkish ? audio as IPlaybackCompletion : null;
         while (number == Generation)
         {
             var elapsed = timer.ElapsedMilliseconds;
+            if (completion?.Finished == true) break;
             if (tv is not null ? !tv.Waiting(elapsed, milliseconds) : elapsed >= milliseconds + 60L) break;
-            await Task.Delay(25).ConfigureAwait(false);
+            await Task.Delay(completion is null ? 25 : 8).ConfigureAwait(false);
         }
         if (tail is not null && await tail is { } continuation)
         {
@@ -1040,7 +1050,9 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                 var at = Environment.TickCount64;
                 var budget = LiveDialogueFit.DirectCaptionPlaybackBudget(ready.Line.EstimatedSourceEndMs,
                     FollowingPcDeadline(at), at);
-                continuation = continuation.WithVoiceRate(PlaybackRateForBudget(continuation.Duration * 1000, budget));
+                var tailRate = CaptionTempo.Rate(PlaybackRateForBudget(continuation.Duration * 1000, budget),
+                    at - ready.SubmittedMs, FollowingPcDeadline(at) is not null, queue.Count > 0 && preparedDuringPlayback is not null);
+                continuation = CaptionTempo.Fit(continuation, tailRate);
                 audio.Play(continuation.ToWav());
                 LiveDiagnostics.Record("dubbing.pc_clause_gap", timer.ElapsedMilliseconds - milliseconds,
                     line: ready.Line.DiagnosticId);
@@ -1048,8 +1060,8 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
             var remaining = (int)Math.Ceiling(continuation.Duration * 1000);
             milliseconds += remaining;
             timer.Restart();
-            while (number == Generation && timer.ElapsedMilliseconds < remaining + 60L)
-                await Task.Delay(25).ConfigureAwait(false);
+            while (number == Generation && timer.ElapsedMilliseconds < remaining + 60L && completion?.Finished != true)
+                await Task.Delay(completion is null ? 25 : 8).ConfigureAwait(false);
         }
         if (number == Generation && tv?.Outcome is "error" or "blocked" or "timeout")
             ReportFailure(new InvalidOperationException($"TV ses oynatma sorunu ({tv.Outcome})."));

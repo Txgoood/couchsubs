@@ -11,8 +11,9 @@ using NAudio.Wave;
 
 namespace CouchSubs.App.Services;
 
-internal sealed class WindowsAudioOutput : IPcDubbingAudio
+internal sealed class WindowsAudioOutput : IPcDubbingAudio, IPlaybackCompletion
 {
+    public bool Finished { get { lock (gate) return player is null; } }
     private readonly object gate = new();
     private readonly List<(AudioSessionControl Session, float Original, float Applied)> ducked = [];
     private string? deviceId;
@@ -82,7 +83,7 @@ internal sealed class WindowsAudioOutput : IPcDubbingAudio
                     LiveDiagnostics.Record("dubbing.vodka_mix", source: vodkaPercent.ToString(), score: (float)gain);
                 }
                 wave = new WaveFileReader(new MemoryStream(wav, writable: false));
-                var next = new WasapiOut(endpoint, AudioClientShareMode.Shared, true, 80);
+                var next = new WasapiOut(endpoint, AudioClientShareMode.Shared, true, vodkaActive ? 40 : 80);
                 player = next;
                 next.PlaybackStopped += OnPlaybackStopped;
                 next.Init(wave);
