@@ -120,6 +120,63 @@ public class DubberTests
         Assert.Single(synth.Calls);
     }
 
+    [Theory]
+    [InlineData(0.6, 120, false, 1.0)]
+    [InlineData(3.0, 954, false, 1.16)]
+    [InlineData(1.1, 2453, false, 1.22)]
+    [InlineData(1.0, 516, true, 1.24)]
+    public void DirectPacingLeavesRoomForFollowingTurns(double seconds, long age, bool following, double expected)
+    {
+        Assert.Equal(expected, CaptionTempo.DialogueRate(1, seconds, age, following, false));
+        Assert.Equal(1.24, CaptionTempo.DialogueRate(2, seconds, age, following, false));
+    }
+
+    [Fact]
+    public async Task DirectBurstPreparesBothRepliesBeforeFirstTurnEnds()
+    {
+        var audio = new FakeAudio();
+        var thirdStarted = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var synth = new FakeSynth
+        {
+            SampleCountForText = t => t.Contains("bekle") ? 36000 : 1200,
+            SynthesisStarted = t => { if (t.Contains("sonra")) thirdStarted.TrySetResult(audio.Played); }
+        };
+        using var server = new SubtitleServer(0);
+        await using var dubber = new Dubber(new FakeModel(synth), audio, () => server, () => 8787, a => a())
+        { FinishCurrentLine = true, Output = DubbingOutput.Computer, EmotionMode = DubbingEmotionMode.Off };
+        var turns = new List<string>();
+        dubber.PlaybackStarted += line => turns.Add(line.Turkish);
+        static SpokenLine Reply(string words) => new SpokenLine(words, words) { DirectTurkish = true };
+        audio.OnPlay = () =>
+        {
+            if (audio.Played != 1) return;
+            dubber.Speak([Reply("Buraya gel.")]);
+            dubber.Speak([Reply("Daha sonra.")]);
+        };
+        dubber.Speak([Reply("Beni bekle.")]);
+        Assert.Equal(1, await thirdStarted.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        await WaitUntil(() => audio.Played == 3);
+        Assert.Equal(new[] { "Beni bekle.", "Buraya gel.", "Daha sonra." }, turns);
+        Assert.Equal(0, audio.Stopped);
+    }
+
+    [Fact]
+    public async Task DirectLongClipUsesExactLibraryEntryBeforeSplitting()
+    {
+        const string words = "Beni biraz burada bekle, sonra hep birlikte arka kapıya doğru yürüyelim.";
+        using var dir = new TemporaryDialogueFolder();
+        var library = new GtaDialogue(dir.Path);
+        library.Clips.Save(SpeechText.Prepare(words), "male_1", new SpeechAudio([.1f,.2f,.3f],24000));
+        var audio = new FakeAudio();
+        var synth = new FakeSynth();
+        using var server = new SubtitleServer(0);
+        await using var dubber = new Dubber(new FakeModel(synth), audio, () => server, () => 8787, a => a())
+        { Dialogue = library, FinishCurrentLine = true, Output = DubbingOutput.Computer, EmotionMode = DubbingEmotionMode.Off };
+        dubber.Speak([new SpokenLine("", words) { DirectTurkish = true, ForceNarrator = true }]);
+        await WaitUntil(() => audio.Played == 1);
+        Assert.Empty(synth.Calls);
+    }
+
     private sealed class TemporaryDialogueFolder : IDisposable
     {
         private readonly DirectoryInfo dir = Directory.CreateTempSubdirectory("dub-");

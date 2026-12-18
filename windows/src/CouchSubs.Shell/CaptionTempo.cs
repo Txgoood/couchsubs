@@ -13,6 +13,18 @@ internal static class CaptionTempo
         return Math.Clamp(Math.Max(requested, catchUp), 1, 1.24);
     }
 
+    // Long turns often start before OCR sees the next subtitle. Leave room
+    // for the next speaker without changing short, on-time replies.
+    public static double DialogueRate(double requested, double seconds, long ageMs, bool following, bool crowded)
+    {
+        var rate = Rate(requested, ageMs, following, crowded);
+        if (seconds < .75) return rate;
+        if (following || crowded) return Math.Max(rate, ageMs >= 500 ? 1.24 : 1.16);
+        if (ageMs >= 1000) return Math.Max(rate, 1.22);
+        if (seconds >= 1.8) return Math.Max(rate, ageMs >= 400 ? 1.16 : 1.08);
+        return ageMs >= 450 ? Math.Max(rate, 1.10) : rate;
+    }
+
     // Waveform similarity overlap-add. Seek the closest phase match near each
     // analysis position, keeping the sample rate and the end of the utterance.
     public static SpeechAudio Fit(SpeechAudio audio, double rate)

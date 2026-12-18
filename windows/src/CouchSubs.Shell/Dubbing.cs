@@ -274,9 +274,9 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
 
     internal static int ClauseBoundary(string text)
     {
-        if (text.Length < 64) return -1;
+        if (text.Length < 50) return -1;
         for (int i = 19; i < Math.Min(52, text.Length - 20); i++)
-            if (text[i] is ',' or '!' or '?' or ';' && text[i + 1] == ' ')
+            if (text[i] is ',' or '!' or '?' or ';' or ':' && text[i + 1] == ' ')
                 return i + 1;
         return -1;
     }
@@ -296,7 +296,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
     private TaskCompletionSource? synthIdle;
     private CancellationTokenSource? activeLineCancellation;
     private sealed record PreparedSpeech(Task<ReadySpeech?> Task, long Deadline);
-    private PreparedSpeech? preparedDuringPlayback;
+    private readonly Queue<PreparedSpeech> preparedDuringPlayback = new(2);
     private bool disposed;
     private bool working;
     private bool pcDialogueWorking;
@@ -476,7 +476,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
             activeLineCancellation?.Cancel();
             droppedLines += queue.Count;
             queue.Clear();
-            preparedDuringPlayback = null;
+            preparedDuringPlayback.Clear();
             lastPlaybackSummary = null;
             working = false;
             pcDialogueWorking = false;
@@ -589,7 +589,11 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                 Interlocked.Increment(ref lateLines);
                 if (FinishCurrentLine && !ready.Preview)
                     RecordPcDrop(ready.Line, Environment.TickCount64 - ready.SubmittedMs, "expired_after_synthesis");
-                next = Next(number);
+                lock (gate)
+                {
+                    if (number != generation) return;
+                    next = TakePrepared() ?? Next(number);
+                }
                 continue;
             }
             var finishCurrent = !ready.Preview && (FinishCurrentLine ||
@@ -620,8 +624,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                     {
                         preparingTail = false;
                         finishingExpressiveLine = false;
-                        if (finishCurrent) next = preparedDuringPlayback?.Task;
-                        preparedDuringPlayback = null;
+                        if (finishCurrent) next = TakePrepared();
                     }
                 }
             }
@@ -661,9 +664,10 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
     // it must not shorten the current line or take away its existing estimate grace.
     private long? FollowingPcDeadline(long now)
     {
-        if (preparedDuringPlayback is { } prepared && prepared.Deadline >= now &&
-            (!prepared.Task.IsCompleted || prepared.Task.IsCompletedSuccessfully && prepared.Task.Result is not null))
-            return prepared.Deadline;
+        foreach (var prepared in preparedDuringPlayback)
+            if (prepared.Deadline >= now && (!prepared.Task.IsCompleted ||
+                prepared.Task.IsCompletedSuccessfully && prepared.Task.Result is not null))
+                return prepared.Deadline;
         foreach (var pending in queue)
         {
             var deadline = PcDeadline(pending.Line, pending.SubmittedMs);
@@ -687,12 +691,41 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
     // Called with gate held, so the deadline belongs to the exact turn being dequeued.
     private void PrepareNext(int number)
     {
-        if (preparingTail || preparedDuringPlayback is not null) return;
+        if (preparingTail || preparedDuringPlayback.Count >= 2 || queue.Count == 0 ||
+            disposed || generation != number || !finishingExpressiveLine) return;
         PruneExpiredDirect(Environment.TickCount64);
         if (queue.Count == 0) return;
         var pending = queue[0];
-        if (Next(number) is { } task)
-            preparedDuringPlayback = new(task, PcDeadline(pending.Line, pending.SubmittedMs));
+        var direct = Output == DubbingOutput.Computer && FinishCurrentLine && pending.Line.DirectTurkish;
+        // A second slot may run only after the first synthesis has succeeded.
+        // Never overlap two model calls or reorder a prepared reply.
+        if (preparedDuringPlayback.TryPeek(out var first))
+        {
+            if (!direct || !first.Task.IsCompletedSuccessfully ||
+                first.Task.Result is not { Line.DirectTurkish: true, Tail: null }) return;
+            LiveDiagnostics.Record("dubbing.pc_second_slot");
+        }
+        if (Next(number) is not { } task) return;
+        preparedDuringPlayback.Enqueue(new(task, PcDeadline(pending.Line, pending.SubmittedMs)));
+        if (direct) _ = RefillAfterAsync(task, number);
+    }
+
+    private Task<ReadySpeech?>? TakePrepared() =>
+        preparedDuringPlayback.TryDequeue(out var head) ? head.Task : null;
+
+    private async Task RefillAfterAsync(Task<ReadySpeech?> completed, int number)
+    {
+        try
+        {
+            if (await completed.ConfigureAwait(false) is null) return;
+            lock (gate)
+                if (preparedDuringPlayback.TryPeek(out var head) && ReferenceEquals(head.Task, completed))
+                    PrepareNext(number);
+        }
+        catch (Exception error)
+        {
+            if (number == Generation) ReportFailure(error);
+        }
     }
 
     private Task<ReadySpeech?>? Next(int number)
@@ -775,6 +808,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
         }
         var text = SpeechText.Prepare(preview is null ? Pronunciation.Apply(line.Turkish, pronunciations) : line.Turkish, emotion);
         var direct = preview is null && FinishCurrentLine && Output == DubbingOutput.Computer && line.DirectTurkish;
+        var wholeText = text;
         string? tail = null;
         // Split only an idle, long turn. Keep one speaker, one event and one generation.
         if (direct && ClauseBoundary(text) is var cut && cut > 0)
@@ -798,7 +832,24 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                         PcDeadline(line, submittedMs) - Environment.TickCount64, 0, PcQueueBudgetMilliseconds));
                 var token = operationCancellation.Token;
                 var timer = Stopwatch.StartNew();
-                var raw = await GenerateAsync(engine, text, url, token, number, direct);
+                if (direct)
+                    LiveDiagnostics.Record("dubbing.pc_before_synthesis", Environment.TickCount64 - submittedMs,
+                        line: line.DiagnosticId ?? LiveDiagnostics.LineKey(line.Turkish));
+                // Check the exact whole utterance before synthesizing two fragments.
+                SpeechAudio? whole = null;
+                if (tail is not null)
+                {
+                    token.ThrowIfCancellationRequested();
+                    lock (gate) clips.TryGetValue((wholeText, url), out whole);
+                    if (whole is null && Engine == DubbingEngine.Natural)
+                        whole = Dialogue?.Clips.Read(wholeText, Path.GetFileNameWithoutExtension(url.AbsolutePath));
+                    if (whole is not null)
+                    {
+                        tail = null;
+                        LiveDiagnostics.Record("dubbing.pc_whole_hit");
+                    }
+                }
+                var raw = whole ?? await GenerateAsync(engine, text, url, token, number, direct);
                 var result = (direct ? raw.Tightened(.14, .015, .04) : raw.Tightened())
                     .WithVoiceRate(voice.PlaybackRate()).SoftEdges();
                 // The classifier can finish while TTS runs. Use only a matching envelope
@@ -961,8 +1012,8 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
             if (pcDialogue && ready.Line.DirectTurkish && speech.Duration >= .35)
             {
                 lock (gate)
-                    rate = CaptionTempo.Rate(rate, now - (ready.Line.ObservedMs ?? ready.SubmittedMs),
-                        FollowingPcDeadline(now) is not null, queue.Count > 0 && preparedDuringPlayback is not null);
+                    rate = CaptionTempo.DialogueRate(rate, speech.Duration, now - (ready.Line.ObservedMs ?? ready.SubmittedMs),
+                        FollowingPcDeadline(now) is not null, preparedDuringPlayback.Count + queue.Count > 1);
                 if (rate > 1.1) speech = speech.Tightened(.09, .015, .035);
             }
             if (rate > 1)
@@ -1051,7 +1102,7 @@ public sealed class Dubber(IDubbingModel model, IAudioOutput audio, Func<Subtitl
                 var budget = LiveDialogueFit.DirectCaptionPlaybackBudget(ready.Line.EstimatedSourceEndMs,
                     FollowingPcDeadline(at), at);
                 var tailRate = CaptionTempo.Rate(PlaybackRateForBudget(continuation.Duration * 1000, budget),
-                    at - ready.SubmittedMs, FollowingPcDeadline(at) is not null, queue.Count > 0 && preparedDuringPlayback is not null);
+                    at - ready.SubmittedMs, FollowingPcDeadline(at) is not null, preparedDuringPlayback.Count + queue.Count > 1);
                 continuation = CaptionTempo.Fit(continuation, tailRate);
                 audio.Play(continuation.ToWav());
                 LiveDiagnostics.Record("dubbing.pc_clause_gap", timer.ElapsedMilliseconds - milliseconds,
